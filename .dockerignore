@@ -1,0 +1,15 @@
+**
+!go.mod
+!go.sum
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!migrations/
+!migrations/**
+!web/
+!web/**
+**/node_modules
+**/dist
+**/.env
+**/.env.*

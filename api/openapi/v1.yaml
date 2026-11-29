@@ -1,0 +1,70 @@
+openapi: 3.1.0
+info:
+  title: ToroToro Restaurant API
+  version: 1.0.0
+  description: >-
+    Versioned HTTP contract for the ToroToro restaurant service. Business
+    operations will be added under the same /api/v1 prefix by later changes.
+servers:
+  - url: /api/v1
+paths:
+  /health/live:
+    get:
+      operationId: getLiveness
+      summary: Check whether the API process is running
+      tags: [Health]
+      security: []
+      responses:
+        '200':
+          description: The API process is alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Healthy'
+              example:
+                status: ok
+  /health/ready:
+    get:
+      operationId: getReadiness
+      summary: Check whether the API can serve requests
+      description: Readiness requires a successful PostgreSQL ping.
+      tags: [Health]
+      security: []
+      responses:
+        '200':
+          description: The API and PostgreSQL are ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Healthy'
+              example:
+                status: ok
+        '503':
+          description: PostgreSQL is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unavailable'
+              example:
+                status: unavailable
+components:
+  schemas:
+    Healthy:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    Unavailable:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: unavailable
+tags:
+  - name: Health
+    description: Container liveness and readiness probes.

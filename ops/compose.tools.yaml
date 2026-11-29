@@ -1,0 +1,7 @@
+services:
+  media-tools:
+    image: alpine:3.22
+    profiles: [ops]
+    network_mode: none
+    volumes:
+      - media_data:/media-data

@@ -1,0 +1,12 @@
+[Unit]
+Description=ToroToro readiness, disk usage and proxy error checks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/torotoro
+EnvironmentFile=/etc/torotoro/caddy.env
+EnvironmentFile=/etc/torotoro/monitor.env
+TimeoutStartSec=2min
+ExecStart=/bin/bash /srv/torotoro/ops/monitor.sh

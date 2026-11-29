@@ -1,0 +1,7 @@
+services:
+  app:
+    image: ${APP_IMAGE:?Set APP_IMAGE to a published GHCR digest}
+    build: !reset null
+  migrate:
+    image: ${APP_IMAGE:?Set APP_IMAGE to a published GHCR digest}
+    build: !reset null

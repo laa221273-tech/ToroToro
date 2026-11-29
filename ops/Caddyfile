@@ -1,0 +1,7 @@
+{$TOROTORO_DOMAIN} {
+	log {
+		output stderr
+		format json
+	}
+	reverse_proxy 127.0.0.1:{$TOROTORO_APP_PORT:8080}
+}

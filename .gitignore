@@ -1,0 +1,13 @@
+/.env
+/.env.*
+!/.env.example
+/.deploy/
+/.deploy.lock
+/bin/
+/media/
+/node_modules/
+/web/node_modules/
+/web/*/node_modules/
+/web/*/dist/
+*.test.exe
+*.tsbuildinfo

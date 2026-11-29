@@ -1,0 +1,14 @@
+[Unit]
+Description=ToroToro off-host backup
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=torotoro
+WorkingDirectory=/srv/torotoro
+EnvironmentFile=/etc/torotoro/backup.env
+UMask=0077
+TimeoutStartSec=2h
+ExecStart=/bin/bash /srv/torotoro/ops/backup.sh

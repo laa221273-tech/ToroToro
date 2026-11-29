@@ -1,0 +1,6 @@
+packages:
+  - site
+  - admin
+allowBuilds:
+  # Vite uses esbuild for local configuration loading and production bundling.
+  esbuild: true

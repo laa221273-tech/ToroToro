@@ -1,0 +1,93 @@
+# Приёмка выпуска и восстановления
+
+Проведите учение на отдельном staging с тестовыми данными. Подготовьте внешнее хранилище копий, приёмник оповещений, отдельный пакет GHCR для тестового образа и чистое окружение для восстановления. [Настройка сервера](README.md)
+
+## Сигнал при остановке сервиса
+
+1. Выполните команды [запуска и настройки мониторинга](README.md#tls-и-мониторинг) на staging. Зафиксируйте рабочий HTTPS и ответ `200` от готовности через публичный DNS.
+2. На staging, под пользователем выкладки, прочтите текущий digest и остановите приложение:
+
+   ```bash
+   cd /srv/torotoro
+   IFS= read -r APP_IMAGE < .deploy/state
+   export APP_IMAGE
+   docker compose -f compose.yaml -f compose.deploy.yaml stop app
+   ```
+
+3. Вызовите `sudo systemctl start torotoro-monitor.service` или дождитесь таймера. Проверьте ненулевой результат локальной проверки, получение оповещения ответственным и ошибку внешней HTTPS-пробы. Запишите время остановки и время получения сигнала.
+4. Выполните `docker compose -f compose.yaml -f compose.deploy.yaml start app` и дождитесь публичного `200`. Сохраните подтверждение восстановления внешней пробы и сигнала.
+
+## Автоматический откат
+
+1. На staging убедитесь, что текущий digest здоров. Добавьте контрольную запись и привязанный к ней файл. Команды ниже используют те же `APP_IMAGE` и `.env`, что и выкладка:
+
+   ```bash
+   cd /srv/torotoro
+   IFS= read -r APP_IMAGE < .deploy/state
+   export APP_IMAGE
+   docker compose -f compose.yaml -f compose.deploy.yaml exec -T postgres sh -ec \
+     'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+   INSERT INTO foundation_media (id, path) VALUES ('recovery-drill', 'recovery-drill.svg')
+   ON CONFLICT (id) DO UPDATE SET path = EXCLUDED.path;
+   SQL
+   docker compose -f compose.yaml -f compose.deploy.yaml -f ops/compose.tools.yaml run \
+     --rm --no-deps -T media-tools sh -ec '
+       cat > /media-data/recovery-drill.svg
+       chown 10001:10001 /media-data/recovery-drill.svg
+       chmod 0644 /media-data/recovery-drill.svg
+     ' <<'SVG'
+   <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="green"/></svg>
+   SVG
+   curl -fsS -o /tmp/torotoro-recovery-drill.svg https://staging.example.com/media/recovery-drill.svg
+   sha256sum /tmp/torotoro-recovery-drill.svg
+   ```
+
+2. Подготовьте из рабочего digest ошибочный образ для тестового пакета. Этот образ запускает `sleep` вместо процесса API, сохраняя совместимый мигратор. Выполняйте команды из checkout с доступом на запись в тестовый пакет и замените значения `BASE_IMAGE`, `DRILL_REPOSITORY` и платформу значениями для staging:
+
+   ```bash
+   BASE_IMAGE='ghcr.io/owner/torotoro@sha256:<staging-digest>'
+   DRILL_REPOSITORY='ghcr.io/owner/torotoro-staging-drill'
+   metadata=$(mktemp)
+   docker buildx build --platform linux/amd64 --push --metadata-file "$metadata" \
+     --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$DRILL_REPOSITORY:drill-$(date -u +%Y%m%d%H%M%S)" \
+     -f ops/drill/Dockerfile ops/drill
+   DRILL_DIGEST=$(jq -er '."containerimage.digest"' "$metadata")
+   printf '%s@%s\n' "$DRILL_REPOSITORY" "$DRILL_DIGEST"
+   ```
+
+3. На staging под пользователем выкладки выполните `bash scripts/deploy.sh '<отдельный-тестовый-образ@sha256:digest>'`. Сценарий должен вернуть ненулевой код и восстановить прежний digest после провала готовности. Зафиксируйте вывод, `bash scripts/deploy.sh --status`, digest работающего контейнера через [docker inspect](README.md#миграции-выпуск-и-откат), публичный `200` и контрольную сумму файла.
+4. Проверьте сохранение строки:
+
+   ```bash
+   docker compose -f compose.yaml -f compose.deploy.yaml exec -T postgres sh -ec \
+     'psql -X -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+   SELECT id, path FROM foundation_media WHERE id = 'recovery-drill';
+   SQL
+   ```
+
+   Ожидаемая строка `recovery-drill|recovery-drill.svg`. Сумма медиафайла совпадает с зафиксированной до выкладки.
+
+## Восстановление на пустых томах
+
+1. На staging выполните `sudo systemctl start torotoro-backup.service`. Зафиксируйте успешную отправку, UTC-время и ID внешнего снимка, в котором присутствует контрольная запись.
+2. На чистом окружении выполните [процедуру восстановления](README.md#восстановление) с этим ID и запустите зафиксированный в снимке образ. Зафиксируйте digest работающего контейнера.
+3. Проверьте `200` готовности, затем тем же SQL-запросом сравните `id` и `path`, а по HTTP выполните `curl` к `/media/recovery-drill.svg` и сравните SHA-256 с зафиксированной на staging. Для HTTP используйте адрес чистого окружения.
+4. Запишите время окончания и длительность восстановления. Добавьте выводы команд к записи учения, перед публикацией уберите секреты и идентификаторы доступа к хранилищу.
+
+## Локальная проверка 28 ноября 2026 года
+
+- На Go и PostgreSQL 17.12 проверены первый запуск миграций, повторное применение и сохранение контрольной строки и медиа после перезапуска. При остановке PostgreSQL readiness вернул `503`, liveness остался `200`. После запуска БД readiness снова вернул `200`.
+- Сценарий выкладки проверен с подставным Docker. Сбой миграции остановил переключение, а сбой готовности инициировал возврат предыдущего digest.
+- Проверены конфигурация Caddy, обработка сигналов мониторинга с подставным получателем и совпадение SHA-256 файлов при записи и извлечении тестового архива из локального репозитория restic.
+
+## Протокол
+
+Заполните строки фактическими результатами после прогона. Статус удалённой приёмки до подключения среды и сервисов — ожидает прогона.
+
+| Проверка | UTC и окружение | Результат и свидетельства |
+| --- | --- | --- |
+| Остановка, сигнал и возврат готовности |  | Время остановки, время оповещения, коды HTTP |
+| Неготовый образ и автоматический откат |  | Код завершения, исходный, тестовый и возвращённый digest |
+| Сохранение контрольной записи и медиа |  | Строка БД и совпадение SHA-256 |
+| Копия во внешнем хранилище |  | ID снимка и тег |
+| Восстановление на чистых томах |  | Время восстановления, digest, готовность, строка и SHA-256 |
