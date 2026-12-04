@@ -5,11 +5,16 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/backup-common.sh"
 : "${BACKUP_TAG:?Set BACKUP_TAG to the environment name}"
 restart_app=false
 
+resume_app() {
+    # Deployment runs the migrator as a one-shot container and removes it.
+    compose up -d --no-deps --no-build --pull never --wait --wait-timeout 90 app
+}
+
 cleanup() {
     local status=$?
     trap - EXIT
     if "$restart_app"; then
-        compose start app || status=1
+        resume_app || status=1
     fi
     cleanup_snapshot || status=1
     if (( status != 0 )) && [[ -n ${BACKUP_HEALTHCHECK_URL:-} ]]; then
@@ -39,7 +44,7 @@ restart_app=true
 compose stop --timeout 30 app
 database pg_dump --format=custom --no-owner --no-privileges > "$snapshot_dir/db.dump"
 media tar -C /media-data -cf - . > "$snapshot_dir/media.tar"
-compose start app
+resume_app
 restart_app=false
 flock -u 9
 exec 9>&-
