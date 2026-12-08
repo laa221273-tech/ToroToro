@@ -15,6 +15,7 @@ import {
 } from './catalog'
 import { type SavedOrder, readOrderAttempt, readSavedOrder } from './orders'
 import { useMenu } from './useMenu'
+import { useOrderPlanning } from './useOrderPlanning'
 
 function localStorageForCart() {
   try {
@@ -32,6 +33,7 @@ export function App() {
   const [cart, setCart] = useState(() => readCart(localStorageForCart()))
   const [view, setView] = useState<'menu' | 'checkout' | 'order'>(() => readOrderAttempt() ? 'checkout' : 'menu')
   const [savedOrder, setSavedOrder] = useState(readSavedOrder)
+  const plan = useOrderPlanning(cart, menu, view !== 'order')
 
   useEffect(() => {
     writeCart(localStorageForCart(), cart)
@@ -95,7 +97,7 @@ export function App() {
 
       <main className="page-content">
         {view === 'checkout' && (
-          <Checkout cart={cart} menu={menu} onBack={returnToCart} onCompleted={showOrder} />
+          <Checkout plan={plan} menu={menu} onBack={returnToCart} onCompleted={showOrder} />
         )}
         {view === 'order' && savedOrder && (
           <OrderStatusView saved={savedOrder} onBack={() => setView('menu')} />
@@ -180,6 +182,7 @@ export function App() {
           </section>
 
           <Cart
+            plan={plan}
             menu={menu}
             cart={cart}
             onQuantityChange={changeQuantity}

@@ -15,15 +15,16 @@ import (
 
 type adminOrder struct {
 	orderStatus
-	Fulfillment     string      `json:"fulfillment"`
-	Name            string      `json:"name"`
-	Phone           string      `json:"phone"`
-	Address         *string     `json:"address,omitempty"`
-	PaymentMethod   string      `json:"paymentMethod"`
-	Items           []orderLine `json:"items"`
-	SubtotalKopecks int64       `json:"subtotalKopecks"`
-	DeliveryKopecks int64       `json:"deliveryKopecks"`
-	TotalKopecks    int64       `json:"totalKopecks"`
+	CanAdjustCheckpointFee bool        `json:"canAdjustCheckpointFee"`
+	Fulfillment            string      `json:"fulfillment"`
+	Name                   string      `json:"name"`
+	Phone                  string      `json:"phone"`
+	Address                *string     `json:"address,omitempty"`
+	PaymentMethod          string      `json:"paymentMethod"`
+	Items                  []orderLine `json:"items"`
+	SubtotalKopecks        int64       `json:"subtotalKopecks"`
+	DeliveryKopecks        int64       `json:"deliveryKopecks"`
+	TotalKopecks           int64       `json:"totalKopecks"`
 }
 
 type archiveSummary struct {
@@ -36,7 +37,7 @@ type archiveSummary struct {
 
 const adminOrderSelect = `SELECT o.number, o.status, o.created_at, o.decline_reason, o.paid_at,
 	o.fulfillment, o.customer_name, o.phone, o.address, o.payment_method,
-	o.subtotal_kopecks, o.delivery_kopecks, o.total_kopecks,
+	o.subtotal_kopecks, o.delivery_kopecks, o.total_kopecks, o.scheduled_for, o.delivery_message,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('dishId', i.dish_id, 'name', i.name,
 		'composition', i.composition, 'quantity', i.quantity, 'unitPriceKopecks', i.unit_price_kopecks,
 		'lineTotalKopecks', i.quantity * i.unit_price_kopecks) ORDER BY i.position)
@@ -47,7 +48,11 @@ func scanAdminOrder(row pgx.Row) (adminOrder, error) {
 	var result adminOrder
 	err := row.Scan(&result.Number, &result.Status, &result.CreatedAt, &result.Reason, &result.PaidAt,
 		&result.Fulfillment, &result.Name, &result.Phone, &result.Address, &result.PaymentMethod,
-		&result.SubtotalKopecks, &result.DeliveryKopecks, &result.TotalKopecks, &result.Items)
+		&result.SubtotalKopecks, &result.DeliveryKopecks, &result.TotalKopecks,
+		&result.ScheduledFor, &result.DeliveryMessage, &result.Items)
+	result.CanAdjustCheckpointFee = result.Status == "new" && result.Fulfillment == "delivery" &&
+		result.SubtotalKopecks < freeDeliveryKopecks && result.DeliveryKopecks > 0 &&
+		result.Address != nil && isCheckpoint(*result.Address)
 	return result, err
 }
 
@@ -79,20 +84,13 @@ func (api orderAPI) queue(w http.ResponseWriter, r *http.Request, _ adminSession
 }
 
 func (api orderAPI) archive(w http.ResponseWriter, r *http.Request, _ adminSession) {
-	location, err := time.LoadLocation("Asia/Tomsk")
-	if err != nil {
-		handleOrderError(w, err)
-		return
-	}
-	date := r.URL.Query().Get("date")
-	day, err := time.ParseInLocation(time.DateOnly, date, location)
-	if err != nil || day.Format(time.DateOnly) != date || day.Year() <= 0 {
-		apiError(w, http.StatusBadRequest, "Укажите дату в формате ГГГГ-ММ-ДД.", "date")
+	day, ok := readReportPeriod(w, r, false)
+	if !ok {
 		return
 	}
 	orders, err := api.listAdminOrders(r.Context(),
 		` WHERE o.status = 'paid' AND o.paid_at >= $1 AND o.paid_at < $2 ORDER BY o.paid_at, o.number`,
-		day.UTC(), day.AddDate(0, 0, 1).UTC())
+		day.start.UTC(), day.end.UTC())
 	if err != nil {
 		handleOrderError(w, err)
 		return
@@ -115,7 +113,7 @@ func (api orderAPI) archive(w http.ResponseWriter, r *http.Request, _ adminSessi
 		Date    string         `json:"date"`
 		Orders  []adminOrder   `json:"orders"`
 		Summary archiveSummary `json:"summary"`
-	}{date, orders, summary})
+	}{day.start.Format(time.DateOnly), orders, summary})
 }
 
 func (api orderAPI) decision(w http.ResponseWriter, r *http.Request, session adminSession) {

@@ -491,6 +491,31 @@ h3 {
   justify-self: start;
 }
 
+.shift-fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.shift-fieldset > legend { font-weight: 700; margin-bottom: 12px; }
+.hours-row, .shift-exception {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.hours-row { min-width: 0; border: 1px solid #e5dfd9; border-radius: 8px; }
+.shift-exception .hours-row { flex: 1; }
+.order-adjustment { margin-top: 12px; }
+.order-adjustment summary { margin-bottom: 10px; cursor: pointer; }
+.order-adjustment form, .report-scroll { margin-top: 16px; }
+.report-scroll { overflow: auto; }
+.report-table { width: 100%; border-collapse: collapse; }
+.report-table th, .report-table td { padding: 8px 10px; border-bottom: 1px solid #e5dfd9; text-align: left; }
+.shift-history li { margin-block: 8px; }
+
 .field {
   align-content: start;
   min-width: 0;

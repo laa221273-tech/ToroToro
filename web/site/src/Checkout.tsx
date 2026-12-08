@@ -1,36 +1,33 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { type CartItem, type Menu, formatPrice } from './catalog'
 import {
-  type Fulfillment,
   type OrderAttempt,
-  type OrderQuote,
   type PaymentMethod,
   type SavedOrder,
   OrderRequestError,
   makeOrderAttempt,
   readOrderAttempt,
-  requestQuote,
   submitOrder,
   writeOrderAttempt,
   writeSavedOrder,
 } from './orders'
+import { FulfillmentFields, OrderTotals } from './FulfillmentFields'
+import type { OrderPlanning } from './useOrderPlanning'
 
 type Props = {
-  cart: CartItem[]
+  plan: OrderPlanning
   menu: Menu | null
   onBack: () => void
   onCompleted: (saved: SavedOrder, boughtItems: CartItem[]) => void
 }
 
-export function Checkout({ cart, menu, onBack, onCompleted }: Props) {
+export function Checkout({ plan, menu, onBack, onCompleted }: Props) {
   const [attempt, setAttempt] = useState(readOrderAttempt)
-  const [fulfillment, setFulfillment] = useState<Fulfillment>(attempt?.input.fulfillment ?? 'pickup')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(attempt?.input.paymentMethod ?? 'card')
   const [name, setName] = useState(attempt?.input.name ?? '')
   const [phone, setPhone] = useState(attempt?.input.phone ?? '')
-  const [address, setAddress] = useState(attempt?.input.address ?? '')
   const [consent, setConsent] = useState(attempt?.input.consent ?? false)
-  const [quote, setQuote] = useState<OrderQuote | null>(null)
+  const { quote } = plan
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ message: string; field?: string } | null>(null)
   const active = useRef<AbortController | null>(null)
@@ -40,26 +37,6 @@ export function Checkout({ cart, menu, onBack, onCompleted }: Props) {
     heading.current?.focus()
     return () => active.current?.abort()
   }, [])
-
-  async function getQuote() {
-    if (active.current || cart.length === 0) return
-    const controller = new AbortController()
-    active.current = controller
-    setBusy(true)
-    setProblem(null)
-
-    try {
-      const currentQuote = await requestQuote({ fulfillment, items: cart }, controller.signal)
-      if (!controller.signal.aborted) setQuote(currentQuote)
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        setProblem(error instanceof OrderRequestError ? error : { message: 'Не удалось рассчитать стоимость. Проверьте подключение.' })
-      }
-    } finally {
-      active.current = null
-      if (!controller.signal.aborted) setBusy(false)
-    }
-  }
 
   async function sendAttempt(current: OrderAttempt) {
     if (active.current) return
@@ -83,7 +60,7 @@ export function Checkout({ cart, menu, onBack, onCompleted }: Props) {
         writeOrderAttempt(null)
         setAttempt(null)
         setProblem(error)
-        if (error.status === 409) setQuote(error.quote ?? null)
+        if (error.status === 409 || ['address', 'scheduledFor'].includes(error.field ?? '')) plan.refresh()
       } else {
         const message = error instanceof OrderRequestError
           ? error.message
@@ -100,14 +77,12 @@ export function Checkout({ cart, menu, onBack, onCompleted }: Props) {
     event.preventDefault()
     if (active.current || !quote || quote.unavailableDishIds.length > 0) return
     const input = {
-      fulfillment,
-      items: cart,
+      ...plan.selection,
       quoteVersion: quote.version,
       paymentMethod,
       name: name.trim(),
       phone: phone.trim(),
       consent,
-      ...(fulfillment === 'delivery' ? { address: address.trim() } : {}),
     }
     void sendAttempt(makeOrderAttempt(input))
   }
@@ -137,25 +112,7 @@ export function Checkout({ cart, menu, onBack, onCompleted }: Props) {
       <h1 id="checkout-title" ref={heading} tabIndex={-1}>Оформление заказа</h1>
       <form className="order-form" onSubmit={confirm}>
         <fieldset disabled={busy}>
-          <div className="catalog-field">
-            <label htmlFor="order-fulfillment">Получение</label>
-            <select id="order-fulfillment" value={fulfillment} onChange={(event) => {
-              setFulfillment(event.currentTarget.value as Fulfillment)
-              setQuote(null)
-              setProblem(null)
-            }}>
-              <option value="pickup">Самовывоз</option>
-              <option value="delivery">Доставка</option>
-            </select>
-          </div>
-          {fulfillment === 'pickup'
-            ? <p className="order-location">Северск, Коммунистический проспект, 49Б</p>
-            : <div className="catalog-field">
-                <label htmlFor="order-address">Адрес доставки</label>
-                <input id="order-address" autoComplete="street-address" value={address} maxLength={400} required
-                  aria-invalid={problem?.field === 'address' || undefined}
-                  onChange={(event) => setAddress(event.currentTarget.value)} />
-              </div>}
+          <FulfillmentFields plan={plan} />
           <div className="order-contacts">
             <div className="catalog-field">
               <label htmlFor="order-name">Имя</label>
@@ -186,7 +143,7 @@ export function Checkout({ cart, menu, onBack, onCompleted }: Props) {
         </fieldset>
 
         {problem && <p className="cart-warning" role="alert">{problem.message}</p>}
-        {quote ? (
+        {quote && (
           <section aria-label="Расчёт заказа" className="order-quote">
             <h2>Проверьте заказ</h2>
             <ul className="order-lines">
@@ -207,20 +164,11 @@ export function Checkout({ cart, menu, onBack, onCompleted }: Props) {
                 </ul>
               </div>
             )}
-            <dl className="order-totals">
-              <div><dt>Блюда</dt><dd>{formatPrice(quote.subtotalKopecks)}</dd></div>
-              <div><dt>{fulfillment === 'pickup' ? 'Самовывоз' : 'Доставка'}</dt><dd>{formatPrice(quote.deliveryKopecks)}</dd></div>
-              <div><dt>Итого</dt><dd>{formatPrice(quote.totalKopecks)}</dd></div>
-            </dl>
+            <OrderTotals quote={quote} />
             <button type="submit" className="order-submit" disabled={busy || unavailable.length > 0}>
               Подтвердить заказ
             </button>
           </section>
-        ) : (
-          <button type="button" className="order-submit" disabled={busy || cart.length === 0}
-            onClick={() => void getQuote()}>
-            {busy ? 'Рассчитываем…' : 'Рассчитать стоимость'}
-          </button>
         )}
       </form>
     </section>

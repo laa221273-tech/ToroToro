@@ -30,6 +30,7 @@ export type DishFields = {
   allergens: string[]
   tags: string[]
   priceKopecks: number
+  discountPriceKopecks?: number | null
   sortOrder: number
   published: boolean
   available: boolean
@@ -40,6 +41,9 @@ export type Dish = DishFields & { id: string; photos: Photo[] }
 export type Catalog = { categories: Category[]; dishes: Dish[] }
 
 export type AdminOrder = {
+  canAdjustCheckpointFee: boolean
+  scheduledFor?: string
+  deliveryMessage?: string
   number: number
   status: 'new' | 'accepted' | 'declined' | 'paid'
   createdAt: string
@@ -67,6 +71,34 @@ export type OrderArchive = {
     freeDeliveries: number
   }
 }
+
+export type Hours = { open: string; close: string } | null
+export type Schedule = {
+  weekly: Record<string, Hours>
+  exceptions: Record<string, Hours>
+  paused: boolean
+  preordersEnabled: boolean
+  preordersWhenClosed: boolean
+  prepMinutes: number
+  intervalMinutes: number
+  contactPhone: string
+}
+
+export type DeliveryChange = { mode: 'waive' } | { mode: 'checkpoint'; deliveryKopecks: number; reason: string; consent: true }
+export type ShiftReport = {
+  date: string
+  orders: AdminOrder[]
+  summary: {
+    orderCount: number
+    orderedKopecks: number
+    paidCount: number
+    revenueKopecks: number
+    averagePaidKopecks: number
+    declinedCount: number
+    popularDishes: { dishId: string; name: string; quantity: number }[]
+  }
+}
+export type AuditEntry = { action: string; actor: string; at: string; orderNumber?: number; detail: string }
 
 export class AdminApiError extends Error {
   constructor(
@@ -113,6 +145,20 @@ async function request<T>(
 }
 
 export const adminApi = {
+  schedule: (signal: AbortSignal) => request<Schedule>('/operations/schedule', { signal }),
+  saveSchedule: (schedule: Schedule, token: string) => request<Schedule>('/operations/schedule', {
+    method: 'PUT', body: JSON.stringify(schedule),
+  }, token),
+  tariff: (signal: AbortSignal) => request<{ cityFeeKopecks: number }>('/delivery-tariff', { signal }),
+  saveTariff: (cityFeeKopecks: number, token: string) => request<{ cityFeeKopecks: number }>('/delivery-tariff', {
+    method: 'PUT', body: JSON.stringify({ cityFeeKopecks }),
+  }, token),
+  adjustDelivery: (number: number, change: DeliveryChange, token: string) => request<AdminOrder>(`/orders/${number}/delivery-fee`, {
+    method: 'POST', body: JSON.stringify(change),
+  }, token),
+  report: (filters: URLSearchParams, signal: AbortSignal) => request<ShiftReport>('/orders/report?' + filters, { signal }),
+  audit: (date: string, signal: AbortSignal) =>
+    request<{ entries: AuditEntry[] }>('/orders/audit?date=' + encodeURIComponent(date), { signal }),
   session: (signal: AbortSignal) => request<AdminSession>('/session', { signal }),
   signIn: (login: string, password: string) =>
     request<AdminSession>('/session', {

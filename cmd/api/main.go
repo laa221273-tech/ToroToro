@@ -33,6 +33,13 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		app.RunOrderNotifications(workerCtx, pool, cfg)
+	}()
+	defer func() { cancelWorker(); <-workerDone }()
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,

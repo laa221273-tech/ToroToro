@@ -2,7 +2,18 @@ import type { CartItem } from './catalog'
 
 export type Fulfillment = 'delivery' | 'pickup'
 export type PaymentMethod = 'cash' | 'card'
-type Selection = { fulfillment: Fulfillment; items: CartItem[] }
+export type Selection = { fulfillment: Fulfillment; items: CartItem[]; address?: string; scheduledFor?: string }
+
+export type Availability = {
+  date: string
+  today: string
+  acceptingNow: boolean
+  preordersEnabled: boolean
+  slots: string[]
+  message: string
+  schedule: string
+  contactPhone: string
+}
 
 export type OrderQuote = {
   fulfillment: Fulfillment
@@ -23,7 +34,6 @@ export type OrderCreation = Selection & {
   quoteVersion: string
   name: string
   phone: string
-  address?: string
   consent: boolean
   paymentMethod: PaymentMethod
 }
@@ -34,6 +44,10 @@ export type OrderStatus = {
   createdAt: string
   reason?: string
   paidAt?: string
+  scheduledFor?: string
+  deliveryMessage?: string
+  deliveryKopecks?: number
+  totalKopecks?: number
 }
 
 export type OrderAttempt = { key: string; token: string; input: OrderCreation }
@@ -72,6 +86,11 @@ export function requestQuote(selection: Selection, signal?: AbortSignal) {
     body: JSON.stringify(selection),
     signal,
   })
+}
+
+export function getAvailability(date: string, signal: AbortSignal) {
+  const search = date ? '?date=' + encodeURIComponent(date) : ''
+  return orderRequest<Availability>('/order-availability' + search, { signal })
 }
 
 export function submitOrder(attempt: OrderAttempt, signal?: AbortSignal) {
@@ -127,7 +146,8 @@ export function readOrderAttempt(): OrderAttempt | null {
   if (!['pickup', 'delivery'].includes(input.fulfillment) ||
       !['cash', 'card'].includes(input.paymentMethod) || input.consent !== true ||
       typeof input.name !== 'string' || typeof input.phone !== 'string' ||
-      typeof input.quoteVersion !== 'string' || (input.address !== undefined && typeof input.address !== 'string')) return null
+      typeof input.quoteVersion !== 'string' || (input.address !== undefined && typeof input.address !== 'string') ||
+      (input.scheduledFor !== undefined && typeof input.scheduledFor !== 'string')) return null
   return attempt
 }
 

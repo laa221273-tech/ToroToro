@@ -56,21 +56,22 @@ type dish struct {
 }
 
 type dishFields struct {
-	CategoryID        string   `json:"categoryId"`
-	Name              string   `json:"name"`
-	Composition       string   `json:"composition"`
-	WeightGrams       *int     `json:"weightGrams"`
-	Quantity          *int     `json:"quantity"`
-	Calories          *float64 `json:"calories"`
-	ProteinGrams      *float64 `json:"proteinGrams"`
-	FatGrams          *float64 `json:"fatGrams"`
-	CarbohydrateGrams *float64 `json:"carbohydrateGrams"`
-	Allergens         []string `json:"allergens"`
-	Tags              []string `json:"tags"`
-	PriceKopecks      int64    `json:"priceKopecks"`
-	SortOrder         int      `json:"sortOrder"`
-	Published         bool     `json:"published"`
-	Available         bool     `json:"available"`
+	CategoryID           string   `json:"categoryId"`
+	Name                 string   `json:"name"`
+	Composition          string   `json:"composition"`
+	WeightGrams          *int     `json:"weightGrams"`
+	Quantity             *int     `json:"quantity"`
+	Calories             *float64 `json:"calories"`
+	ProteinGrams         *float64 `json:"proteinGrams"`
+	FatGrams             *float64 `json:"fatGrams"`
+	CarbohydrateGrams    *float64 `json:"carbohydrateGrams"`
+	Allergens            []string `json:"allergens"`
+	Tags                 []string `json:"tags"`
+	PriceKopecks         int64    `json:"priceKopecks"`
+	DiscountPriceKopecks *int64   `json:"discountPriceKopecks,omitempty"`
+	SortOrder            int      `json:"sortOrder"`
+	Published            bool     `json:"published"`
+	Available            bool     `json:"available"`
 }
 
 type photo struct {
@@ -89,7 +90,7 @@ const categoryColumns = "id::text, name, sort_order, published"
 
 const dishColumns = `id::text, category_id::text, name, composition, weight_grams, quantity,
 	calories, protein_grams, fat_grams, carbohydrate_grams, allergens, tags, price_kopecks, sort_order, published, available,
-	COALESCE((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'url', '/media/' || p.original_path,
+	discount_price_kopecks, COALESCE((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'url', '/media/' || p.original_path,
 		'thumbnailUrl', '/media/' || p.thumbnail_path, 'sortOrder', p.sort_order) ORDER BY p.sort_order, p.id)
 		FROM menu_photos p WHERE p.item_id = menu_items.id), '[]'::jsonb)`
 
@@ -100,7 +101,7 @@ func (value *category) scan(row pgx.Row) error {
 func (value *dish) scan(row pgx.Row) error {
 	return row.Scan(&value.ID, &value.CategoryID, &value.Name, &value.Composition, &value.WeightGrams, &value.Quantity,
 		&value.Calories, &value.ProteinGrams, &value.FatGrams, &value.CarbohydrateGrams, &value.Allergens,
-		&value.Tags, &value.PriceKopecks, &value.SortOrder, &value.Published, &value.Available, &value.Photos)
+		&value.Tags, &value.PriceKopecks, &value.SortOrder, &value.Published, &value.Available, &value.DiscountPriceKopecks, &value.Photos)
 }
 
 func (api catalogAPI) publicMenu(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +140,9 @@ func (api catalogAPI) readMenu(w http.ResponseWriter, r *http.Request, public bo
 		result.Dishes, err = pgx.AppendRows(result.Dishes, rows, func(row pgx.CollectableRow) (dish, error) {
 			var value dish
 			err := value.scan(row)
+			if public && value.DiscountPriceKopecks != nil {
+				value.PriceKopecks = *value.DiscountPriceKopecks
+			}
 			return value, err
 		})
 		return err

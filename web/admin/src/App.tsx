@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { adminApi, AdminApiError, errorMessage, type AdminSession } from './api'
 import { MenuWorkspace } from './MenuWorkspace'
 import { OrdersWorkspace } from './OrdersWorkspace'
+import { ShiftSettings } from './ShiftSettings'
 
 type AppProps = { path?: string }
 
@@ -19,7 +20,12 @@ export function App({ path }: AppProps) {
   const [sessionError, setSessionError] = useState<string>()
   const [retry, setRetry] = useState(0)
   const [signingOut, setSigningOut] = useState(false)
-  const [workspace, setWorkspace] = useState<'menu' | 'orders'>('menu')
+  const [linkedOrder] = useState(() => {
+    if (typeof window === 'undefined') return undefined
+    const number = Number(new URLSearchParams(window.location.search).get('order'))
+    return Number.isSafeInteger(number) && number > 0 ? number : undefined
+  })
+  const [workspace, setWorkspace] = useState<'menu' | 'orders' | 'settings'>(linkedOrder ? 'orders' : 'menu')
   const [newOrderCount, setNewOrderCount] = useState(0)
 
   useEffect(() => {
@@ -32,7 +38,7 @@ export function App({ path }: AppProps) {
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         if (error instanceof AdminApiError && error.status === 401) {
-          showPath('/admin/sign-in')
+          showPath('/admin/sign-in' + (linkedOrder ? '?order=' + linkedOrder : ''))
           return
         }
         setSessionError(errorMessage(error))
@@ -41,7 +47,7 @@ export function App({ path }: AppProps) {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [checkExistingSession, retry])
+  }, [checkExistingSession, retry, linkedOrder])
 
   const returnToSignIn = useCallback(() => {
     setSession(null)
@@ -85,9 +91,13 @@ export function App({ path }: AppProps) {
               onClick={() => setWorkspace('orders')}>
               Заказы {newOrderCount > 0 && <span className="order-nav-count" aria-label={`${newOrderCount} новых`}>{newOrderCount}</span>}
             </button>
+            <button type="button" className="secondary-action" aria-pressed={workspace === 'settings'}
+              onClick={() => setWorkspace('settings')}>Настройки смены</button>
           </nav>
           {workspace === 'menu' && <MenuWorkspace csrfToken={session.csrfToken} onSessionExpired={returnToSignIn} />}
+          {workspace === 'settings' && <ShiftSettings csrfToken={session.csrfToken} onSessionExpired={returnToSignIn} />}
           <OrdersWorkspace
+            linkedOrder={linkedOrder}
             csrfToken={session.csrfToken}
             active={workspace === 'orders'}
             onSessionExpired={returnToSignIn}
@@ -108,7 +118,7 @@ export function App({ path }: AppProps) {
         </main>
       ) : (
         <SignInForm onSignedIn={(authenticated) => {
-          showPath('/admin/')
+          showPath('/admin/' + (linkedOrder ? '?order=' + linkedOrder : ''))
           setSession(authenticated)
         }} />
       )}

@@ -9,13 +9,13 @@ export function formatPrice(kopecks: number): string {
   return `${rubles.format(Number(whole))}${cents === undefined ? '' : `,${cents}`} ₽`
 }
 
-function decimalPrice(kopecks: number): string {
+export function decimalPrice(kopecks: number): string {
   const asDigits = String(kopecks).padStart(3, '0')
   const cents = asDigits.slice(-2).replace(/0+$/, '')
   return cents ? `${asDigits.slice(0, -2)},${cents}` : asDigits.slice(0, -2)
 }
 
-function priceInKopecks(input: string): number | undefined {
+export function priceInKopecks(input: string): number | undefined {
   const match = input.trim().match(/^(-?)(\d+)(?:[.,](\d{1,2}))?$/)
   if (!match) return
   const [, sign, whole, cents = ''] = match
@@ -100,6 +100,7 @@ export function DishEditor({
   const [name, setName] = useState(dish?.name ?? '')
   const [composition, setComposition] = useState(dish?.composition ?? '')
   const [price, setPrice] = useState(dish ? decimalPrice(dish.priceKopecks) : '')
+  const [discount, setDiscount] = useState(dish?.discountPriceKopecks == null ? '' : decimalPrice(dish.discountPriceKopecks))
   const [weight, setWeight] = useState(String(dish?.weightGrams ?? ''))
   const [available, setAvailable] = useState(dish?.available ?? true)
   const [published, setPublished] = useState(dish?.published ?? false)
@@ -127,6 +128,11 @@ export function DishEditor({
       setProblem({ field: 'priceKopecks', message: 'Укажите цену в рублях, например 350,50.' })
       return
     }
+    const discountPriceKopecks = discount.trim() ? priceInKopecks(discount) : null
+    if (discountPriceKopecks === undefined || (discountPriceKopecks !== null && (discountPriceKopecks < 0 || discountPriceKopecks > priceKopecks))) {
+      setProblem({ field: 'discountPriceKopecks', message: 'Укажите цену со скидкой в пределах обычной цены блюда.' })
+      return
+    }
     setProblem(undefined)
     runAction(async () => {
       onSaved(await adminApi.saveDish(dish?.id, {
@@ -134,6 +140,7 @@ export function DishEditor({
         categoryId: text(fields, 'categoryId'),
         composition: text(fields, 'composition'),
         priceKopecks,
+        discountPriceKopecks,
         weightGrams: optionalNumber(fields, 'weightGrams'),
         quantity: optionalNumber(fields, 'quantity'),
         calories: optionalNumber(fields, 'calories'),
@@ -171,7 +178,7 @@ export function DishEditor({
     }, (error) => setPhotoProblem(problemFrom(error)), 'Фотография удалена.')
   }
 
-  const previewPrice = priceInKopecks(price)
+  const previewPrice = priceInKopecks(discount.trim() || price)
   const previewPhoto = imagePreview ?? dish?.photos[0]?.thumbnailUrl
   const previewCategory = categories.find((category) => category.id === categoryId)
 
@@ -193,6 +200,10 @@ export function DishEditor({
           <label className="field">
             <span>Цена, ₽</span>
             <input name="priceKopecks" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} maxLength={18} required {...errorProps(problem, 'priceKopecks', 'dish-error')} />
+          </label>
+          <label className="field">
+            <span>Цена со скидкой, ₽</span>
+            <input name="discountPriceKopecks" inputMode="decimal" value={discount} onChange={(event) => setDiscount(event.target.value)} maxLength={18} {...errorProps(problem, 'discountPriceKopecks', 'dish-error')} />
           </label>
         </div>
         <label className="field">

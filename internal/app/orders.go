@@ -3,12 +3,20 @@ package app
 import "net/http"
 
 type orderAPI struct {
-	db                 catalogDatabase
-	deliveryFeeKopecks int64
-	trustCaddyProxy    bool
+	db              catalogDatabase
+	trustCaddyProxy bool
 }
 
 func (api orderAPI) register(mux *http.ServeMux, catalog catalogAPI) {
+	mux.HandleFunc("GET /api/v1/order-availability", api.availability)
+	mux.HandleFunc("GET /api/v1/admin/operations/schedule", catalog.protected(false, api.getSchedule))
+	mux.HandleFunc("PUT /api/v1/admin/operations/schedule", catalog.protected(true, api.putSchedule))
+	mux.HandleFunc("GET /api/v1/admin/delivery-tariff", catalog.protected(false, api.deliveryTariff))
+	mux.HandleFunc("PUT /api/v1/admin/delivery-tariff", catalog.protected(true, api.updateDeliveryTariff))
+	mux.HandleFunc("GET /api/v1/admin/orders/report", catalog.protected(false, api.report))
+	mux.HandleFunc("GET /api/v1/admin/orders/report.csv", catalog.protected(false, api.report))
+	mux.HandleFunc("GET /api/v1/admin/orders/audit", catalog.protected(false, api.audit))
+	mux.HandleFunc("POST /api/v1/admin/orders/{number}/delivery-fee", catalog.protected(true, api.adjustDeliveryFee))
 	mux.HandleFunc("POST /api/v1/orders/quote", api.quote)
 	mux.HandleFunc("POST /api/v1/orders", api.create)
 	mux.HandleFunc("GET /api/v1/orders/{number}/status", api.status)

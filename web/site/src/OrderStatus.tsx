@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type SavedOrder, fetchOrderStatus, readSavedOrder, writeSavedOrder } from './orders'
+import { formatPrice } from './catalog'
 
 const statusLabels = {
   new: 'Ждём подтверждения ресторана',
@@ -57,6 +58,10 @@ export function OrderStatusView({ saved, onBack }: { saved: SavedOrder; onBack: 
         <p><strong>{statusLabels[order.status]}</strong></p>
         {order.status === 'accepted' && <p>Оплатите заказ при получении.</p>}
         {order.status === 'declined' && order.reason && <p>{order.reason}</p>}
+        {order.scheduledFor && <p>Получение: {new Date(order.scheduledFor).toLocaleString('ru-RU', { timeZone: 'Asia/Tomsk', dateStyle: 'short', timeStyle: 'short' })} по Томску</p>}
+        {order.deliveryMessage && <p>{order.deliveryMessage}</p>}
+        {order.deliveryKopecks !== undefined && <p>Доставка: {formatPrice(order.deliveryKopecks)}</p>}
+        {order.totalKopecks !== undefined && <p>Итого: {formatPrice(order.totalKopecks)}</p>}
         {unreachable && <p>Не удалось обновить статус. Повторим при восстановлении связи.</p>}
       </div>
       <button type="button" className="secondary-button" onClick={onBack}>Вернуться в меню</button>

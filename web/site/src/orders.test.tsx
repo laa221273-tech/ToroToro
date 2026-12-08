@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Checkout } from './Checkout'
+import { useOrderPlanning } from './useOrderPlanning'
 import { OrderStatusView } from './OrderStatus'
 import {
   type OrderCreation,
@@ -28,6 +29,11 @@ const input: OrderCreation = {
 
 const order: OrderStatus = { number: 42, status: 'new', createdAt: '2026-03-16T17:00:00Z' }
 
+function TestCheckout() {
+  const plan = useOrderPlanning(input.items, null, true)
+  return <Checkout plan={plan} menu={null} onBack={() => {}} onCompleted={() => {}} />
+}
+
 function memoryStorage() {
   const values = new Map<string, string>()
   return {
@@ -43,11 +49,11 @@ afterEach(() => vi.unstubAllGlobals())
 describe('Guest checkout', () => {
   it('renders the checkout controls before asking for confirmation', () => {
     const html = renderToStaticMarkup(
-      <Checkout cart={input.items} menu={null} onBack={() => {}} onCompleted={() => {}} />,
+      <TestCheckout />,
     )
 
     expect(html).toContain('Оформление заказа')
-    expect(html).toContain('Рассчитать стоимость')
+    expect(html).toContain('Загружаем время получения')
     expect(html).not.toContain('Подтвердить заказ')
     expect(html).toContain('type="tel"')
     expect(html).toContain('Соглашаюсь на обработку контактных данных')
@@ -70,7 +76,7 @@ describe('Guest checkout', () => {
     await expect(submitOrder(attempt)).rejects.toThrow('NetworkError')
 
     const html = renderToStaticMarkup(
-      <Checkout cart={input.items} menu={null} onBack={() => {}} onCompleted={() => {}} />,
+      <TestCheckout />,
     )
     expect(html).toContain('Повторить отправку')
     expect(html).not.toContain(input.phone)
