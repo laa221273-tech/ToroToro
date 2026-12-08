@@ -37,7 +37,9 @@ services:
   app:
     <<: *app-image
     restart: unless-stopped
-    environment: *database-env
+    environment:
+      <<: *database-env
+      ORDER_DELIVERY_FEE_KOPECKS: ${ORDER_DELIVERY_FEE_KOPECKS:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,0 +1,71 @@
+import { type CartItem, type Menu, formatPrice, reconcileCart } from './catalog'
+
+export function Cart({ menu, cart, onQuantityChange, onRemove, onCheckout }: {
+  menu: Menu | null
+  cart: CartItem[]
+  onQuantityChange: (dishId: string, delta: number) => void
+  onRemove: (dishId: string) => void
+  onCheckout?: () => void
+}) {
+  const items = reconcileCart(cart, menu)
+  const hasUnavailable = items.some((item) => item.available === false)
+  const subtotal = items.reduce((total, line) => total + line.amount, 0n)
+
+  return (
+    <aside className="cart" id="cart" aria-labelledby="cart-title" tabIndex={-1}>
+      <h2 id="cart-title">Корзина</h2>
+      {items.length === 0 && <p className="cart-note">Пока пусто.</p>}
+      {hasUnavailable && (
+        <p className="cart-warning" role="status">Некоторые блюда недоступны. Удалите их из корзины.</p>
+      )}
+      {items.length > 0 && (
+        <ul className="cart-items">
+          {items.map((item) => {
+            const name = item.dish?.name ?? (item.available === null ? 'Сохранённое блюдо' : 'Блюдо снято с продажи')
+            return (
+              <li className="cart-item" key={item.dishId}>
+                <div className="cart-item-heading">
+                  <strong>{name}</strong>
+                  {item.available && <span>{formatPrice(item.amount)}</span>}
+                </div>
+                {item.available === null && <p className="cart-note">Наличие пока неизвестно</p>}
+                {item.available === false && item.dish && <p className="cart-note">Снято с продажи</p>}
+                <div className="cart-item-actions">
+                  <div className="quantity" role="group" aria-label={`Количество · ${name}`}>
+                    <button
+                      type="button"
+                      onClick={() => onQuantityChange(item.dishId, -1)}
+                      aria-label={`Уменьшить количество · ${name}`}
+                    >−</button>
+                    <span>{item.quantity}</span>
+                    <button
+                      type="button"
+                      onClick={() => onQuantityChange(item.dishId, 1)}
+                      disabled={item.available !== true}
+                      aria-label={`Увеличить количество · ${name}`}
+                    >+</button>
+                  </div>
+                  <button type="button" className="remove-button" onClick={() => onRemove(item.dishId)} aria-label={`Удалить · ${name}`}>
+                    Удалить
+                  </button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {items.length > 0 && menu !== null && (
+        <div className="cart-total">
+          <span>{hasUnavailable ? 'Доступные позиции' : 'Итого'}</span>
+          <strong>{formatPrice(subtotal)}</strong>
+        </div>
+      )}
+      {onCheckout && items.length > 0 && (
+        <button type="button" className="order-submit" onClick={onCheckout}
+          disabled={menu === null || hasUnavailable}>
+          Оформить заказ
+        </button>
+      )}
+    </aside>
+  )
+}

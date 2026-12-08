@@ -3,8 +3,8 @@ info:
   title: ToroToro Restaurant API
   version: 1.0.0
   description: >-
-    Versioned HTTP contract for the ToroToro restaurant service. Business
-    operations will be added under the same /api/v1 prefix by later changes.
+    Versioned HTTP contract for the ToroToro restaurant service, menu catalog and guest orders.
+    JSON request bodies are limited to 64 KiB.
 servers:
   - url: /api/v1
 paths:
@@ -47,8 +47,966 @@ paths:
                 $ref: '#/components/schemas/Unavailable'
               example:
                 status: unavailable
+  /menu:
+    get:
+      operationId: getPublicMenu
+      summary: Read the published menu
+      description: Returns published categories and their published dishes, including dishes that are temporarily unavailable.
+      tags: [Catalog]
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Menu'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /orders/quote:
+    post:
+      operationId: quoteGuestOrder
+      summary: Calculate current prices and fulfillment costs for a guest order
+      tags: [Guest Orders]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderQuoteInput'
+      responses:
+        '200':
+          description: The current quote identifies unavailable dishes separately from the available priced items.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderQuote'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/OrderAmountTooLarge'
+        '429':
+          $ref: '#/components/responses/OrderRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DeliveryTariffUnavailable'
+  /orders:
+    post:
+      operationId: createGuestOrder
+      summary: Create a guest order from a confirmed quote
+      description: >-
+        Send the same body, idempotency key and order token after an uncertain result.
+        If availability or the quote changed, review the updated quote before confirming again.
+      tags: [Guest Orders]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/OrderIdempotencyKey'
+        - $ref: '#/components/parameters/NewOrderToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCreation'
+      responses:
+        '200':
+          description: This request repeats an existing attempt. The response identifies the original order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestOrderStatus'
+        '201':
+          description: The order, item snapshots and first history entry were saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestOrderStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: The quote changed, an item became unavailable, or the attempt key or order token conflicts with a previous request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderConflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '422':
+          $ref: '#/components/responses/OrderAmountTooLarge'
+        '429':
+          $ref: '#/components/responses/OrderRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DeliveryTariffUnavailable'
+  /orders/{number}/status:
+    parameters:
+      - $ref: '#/components/parameters/OrderNumber'
+    get:
+      operationId: getGuestOrderStatus
+      summary: Read the status of one guest order
+      tags: [Guest Orders]
+      security:
+        - OrderToken: []
+      responses:
+        '200':
+          description: Current order status without customer contact details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestOrderStatus'
+        '404':
+          description: The order does not exist or the supplied order token does not allow access to it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/OrderRateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/session:
+    get:
+      operationId: getAdminSession
+      summary: Restore the current administrator session
+      tags: [Admin Session]
+      security:
+        - AdminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/AdminSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createAdminSession
+      summary: Sign in with a personal administrator account
+      tags: [Admin Session]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+      responses:
+        '200':
+          description: The administrator is signed in.
+          headers:
+            Set-Cookie:
+              description: Issues the __Host-torotoro-admin session cookie with Secure, HttpOnly, SameSite=Strict, and Path=/.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: revokeAdminSession
+      summary: Sign out and revoke the current session
+      tags: [Admin Session]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '204':
+          description: The session was revoked and its cookie cleared.
+          headers:
+            Set-Cookie:
+              description: Clears the __Host-torotoro-admin session cookie.
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/catalog:
+    get:
+      operationId: getAdminCatalog
+      summary: Read the complete catalog, including drafts
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Menu'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/categories:
+    post:
+      operationId: createMenuCategory
+      summary: Add a menu category
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        $ref: '#/components/requestBodies/Category'
+      responses:
+        '201':
+          $ref: '#/components/responses/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/categories/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    put:
+      operationId: updateMenuCategory
+      summary: Update a category's name, publication or display order
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        $ref: '#/components/requestBodies/Category'
+      responses:
+        '200':
+          $ref: '#/components/responses/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/dishes:
+    post:
+      operationId: createMenuDish
+      summary: Add a dish to the catalog
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        $ref: '#/components/requestBodies/Dish'
+      responses:
+        '201':
+          $ref: '#/components/responses/Dish'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/dishes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    put:
+      operationId: updateMenuDish
+      summary: Update a dish and its publication or availability
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        $ref: '#/components/requestBodies/Dish'
+      responses:
+        '200':
+          $ref: '#/components/responses/Dish'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/dishes/availability:
+    patch:
+      operationId: updateMenuDishAvailability
+      summary: Change the availability of multiple dishes
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DishAvailability'
+      responses:
+        '204':
+          description: Availability was updated for the requested dishes.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/dishes/{id}/photos:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    post:
+      operationId: uploadMenuDishPhoto
+      summary: Attach a photo to a dish
+      description: Accepts a JPEG or PNG of up to 10 MiB and 20 million pixels. Stores the original and a thumbnail.
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [photo]
+              properties:
+                photo:
+                  type: string
+                  format: binary
+            encoding:
+              photo:
+                contentType: image/jpeg, image/png
+      responses:
+        '201':
+          description: The original and thumbnail are available at the returned URLs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Photo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/dishes/{id}/photos/{photoId}:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+      - name: photoId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    delete:
+      operationId: deleteMenuDishPhoto
+      summary: Remove a photo from a dish
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '204':
+          description: The photo was removed.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/orders:
+    get:
+      operationId: listAdminOrders
+      summary: Read the active order queue
+      tags: [Order Administration]
+      security:
+        - AdminSession: []
+      responses:
+        '200':
+          description: New orders and accepted orders awaiting payment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOrderQueue'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/orders/{number}/decision:
+    parameters:
+      - $ref: '#/components/parameters/OrderNumber'
+    post:
+      operationId: decideAdminOrder
+      summary: Accept or decline a new order
+      tags: [Order Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderDecision'
+      responses:
+        '200':
+          $ref: '#/components/responses/AdminOrder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
+        '409':
+          $ref: '#/components/responses/OrderTransitionConflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/orders/{number}/payment:
+    parameters:
+      - $ref: '#/components/parameters/OrderNumber'
+    post:
+      operationId: markAdminOrderPaid
+      summary: Record external payment for an accepted order
+      description: Repeated confirmation returns the existing paid order and preserves its first payment time.
+      tags: [Order Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '200':
+          $ref: '#/components/responses/AdminOrder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
+        '409':
+          $ref: '#/components/responses/OrderTransitionConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/orders/archive:
+    get:
+      operationId: getAdminOrderArchive
+      summary: Read paid orders and totals for a local calendar day
+      tags: [Order Administration]
+      security:
+        - AdminSession: []
+      parameters:
+        - name: date
+          in: query
+          required: true
+          description: The local date of payment in Asia/Tomsk.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Paid orders for the requested date and the archived totals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOrderArchive'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
+  securitySchemes:
+    AdminSession:
+      type: apiKey
+      in: cookie
+      name: __Host-torotoro-admin
+    CSRFToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Token returned by the administrator session endpoint.
+    OrderToken:
+      type: apiKey
+      in: header
+      name: X-Order-Token
+      description: The original 32-byte random token in canonical unpadded base64url, generated by the client when creating the order.
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/UUID'
+    OrderNumber:
+      name: number
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/OrderNumber'
+    OrderIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: A client-generated random key for one attempt, reused if delivery of the response is uncertain.
+      schema:
+        $ref: '#/components/schemas/OrderRequestSecret'
+    NewOrderToken:
+      name: X-Order-Token
+      in: header
+      required: true
+      description: A client-generated random token, distinct from the attempt key, saved locally to access the order status.
+      schema:
+        $ref: '#/components/schemas/OrderRequestSecret'
+  requestBodies:
+    Category:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CategoryInput'
+    Dish:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DishInput'
+  responses:
+    Menu:
+      description: Catalog categories and dishes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Menu'
+    AdminSession:
+      description: The administrator has an active session.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AdminSession'
+    Category:
+      description: The saved category.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Category'
+    Dish:
+      description: The saved dish, including its current photos.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Dish'
+    BadRequest:
+      description: The request is invalid. The response may identify the invalid field.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Credentials are invalid or the administrator session is missing, expired or revoked.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The CSRF token is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The requested catalog resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooLarge:
+      description: The request body or image exceeds the allowed size.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnsupportedMedia:
+      description: The request content type is unsupported.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: The sign-in attempt limit has been reached. Try again after the limit resets.
+      headers:
+        Retry-After:
+          description: The wait time before retrying, in seconds.
+          schema:
+            type: integer
+            minimum: 1
+          example: 900
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    AdminOrder:
+      description: The order after the requested action, including the saved customer details and item snapshots.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AdminOrder'
+    OrderNotFound:
+      description: The requested order does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    OrderTransitionConflict:
+      description: The requested action is incompatible with the current status of the order.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    OrderAmountTooLarge:
+      description: The requested quantities and prices produce an amount beyond the supported range.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    OrderRateLimited:
+      description: The guest order request limit has been reached.
+      headers:
+        Retry-After:
+          description: The wait time before retrying, in seconds.
+          schema:
+            type: integer
+            const: 300
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    DeliveryTariffUnavailable:
+      description: The order requires a delivery charge and the charge has not been configured.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: The service could not process the request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
+    OrderNumber:
+      type: integer
+      format: int64
+      minimum: 1
+    OrderRequestSecret:
+      type: string
+      description: Exactly 32 random bytes in canonical unpadded base64url.
+      minLength: 43
+      maxLength: 43
+      pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+    OrderFulfillment:
+      type: string
+      enum: [delivery, pickup]
+    OrderPaymentMethod:
+      type: string
+      enum: [cash, card]
+    OrderPrice:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Amount in whole kopecks.
+    OrderQuoteVersion:
+      type: string
+      minLength: 64
+      maxLength: 64
+      pattern: '^[0-9a-f]{64}$'
+      description: Version of the priced selection and delivery terms returned by the quote endpoint.
+    OrderSelection:
+      type: object
+      required: [fulfillment, items]
+      properties:
+        fulfillment:
+          $ref: '#/components/schemas/OrderFulfillment'
+        items:
+          type: array
+          description: The selection may include each dish ID once.
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [dishId, quantity]
+            properties:
+              dishId:
+                $ref: '#/components/schemas/UUID'
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 99
+    OrderQuoteInput:
+      allOf:
+        - $ref: '#/components/schemas/OrderSelection'
+      unevaluatedProperties: false
+    OrderCreation:
+      allOf:
+        - $ref: '#/components/schemas/OrderSelection'
+      type: object
+      unevaluatedProperties: false
+      required: [quoteVersion, name, phone, consent, paymentMethod]
+      properties:
+        quoteVersion:
+          $ref: '#/components/schemas/OrderQuoteVersion'
+        name:
+          type: string
+          description: Customer name, 1 to 100 characters after trimming whitespace.
+        phone:
+          type: string
+          description: Customer phone number in a supported local or international format, normalized to E.164.
+        address:
+          type: string
+          description: Delivery address, 5 to 400 characters after trimming, with at least one letter and digit. Ignored for pickup.
+        consent:
+          type: boolean
+          const: true
+        paymentMethod:
+          $ref: '#/components/schemas/OrderPaymentMethod'
+      if:
+        properties:
+          fulfillment:
+            const: delivery
+      then:
+        required: [address]
+    OrderItemSnapshot:
+      type: object
+      additionalProperties: false
+      required: [dishId, name, composition, quantity, unitPriceKopecks, lineTotalKopecks]
+      properties:
+        dishId:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        composition:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        unitPriceKopecks:
+          $ref: '#/components/schemas/OrderPrice'
+        lineTotalKopecks:
+          $ref: '#/components/schemas/OrderPrice'
+    OrderTotals:
+      type: object
+      required: [subtotalKopecks, deliveryKopecks, totalKopecks]
+      properties:
+        subtotalKopecks:
+          $ref: '#/components/schemas/OrderPrice'
+        deliveryKopecks:
+          $ref: '#/components/schemas/OrderPrice'
+          description: Zero for pickup and for delivery when the subtotal is at least 100000 kopecks.
+        totalKopecks:
+          $ref: '#/components/schemas/OrderPrice'
+          description: Subtotal plus delivery fees.
+    OrderQuote:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/OrderTotals'
+      unevaluatedProperties: false
+      required: [fulfillment, items, unavailableDishIds, version]
+      properties:
+        fulfillment:
+          $ref: '#/components/schemas/OrderFulfillment'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItemSnapshot'
+        unavailableDishIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+        version:
+          $ref: '#/components/schemas/OrderQuoteVersion'
+    OrderConflict:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+        field:
+          type: string
+        quote:
+          $ref: '#/components/schemas/OrderQuote'
+    GuestOrderStatusFields:
+      type: object
+      required: [number, status, createdAt]
+      properties:
+        number:
+          $ref: '#/components/schemas/OrderNumber'
+        status:
+          type: string
+          enum: [new, accepted, declined, paid]
+        createdAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          description: The visible reason for declining the order. Included when status is declined.
+        paidAt:
+          type: string
+          format: date-time
+          description: The recorded payment time. Included when status is paid.
+    GuestOrderStatus:
+      allOf:
+        - $ref: '#/components/schemas/GuestOrderStatusFields'
+      unevaluatedProperties: false
+    AdminOrder:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/GuestOrderStatusFields'
+        - $ref: '#/components/schemas/OrderTotals'
+      unevaluatedProperties: false
+      required: [fulfillment, name, phone, paymentMethod, items]
+      properties:
+        fulfillment:
+          $ref: '#/components/schemas/OrderFulfillment'
+        name:
+          type: string
+        phone:
+          type: string
+          description: Normalized customer phone number.
+        address:
+          type: string
+          description: Customer address for delivery orders.
+        paymentMethod:
+          $ref: '#/components/schemas/OrderPaymentMethod'
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItemSnapshot'
+    AdminOrderQueue:
+      type: object
+      additionalProperties: false
+      required: [orders]
+      properties:
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminOrder'
+    OrderDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [accept, decline]
+        reason:
+          type: string
+          description: A nonempty reason of at most 500 characters after trimming. Required when declining an order and displayed to the guest.
+      if:
+        properties:
+          decision:
+            const: decline
+      then:
+        required: [reason]
+    AdminOrderArchive:
+      type: object
+      additionalProperties: false
+      required: [date, orders, summary]
+      properties:
+        date:
+          type: string
+          format: date
+        orders:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminOrder'
+        summary:
+          type: object
+          additionalProperties: false
+          required: [orderCount, itemCount, revenueKopecks, paidDeliveries, freeDeliveries]
+          properties:
+            orderCount:
+              type: integer
+              format: int64
+              minimum: 0
+            itemCount:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Sum of item quantities across the archived orders.
+            revenueKopecks:
+              $ref: '#/components/schemas/OrderPrice'
+              description: Total paid amount including delivery fees.
+            paidDeliveries:
+              type: integer
+              format: int64
+              minimum: 0
+            freeDeliveries:
+              type: integer
+              format: int64
+              minimum: 0
     Healthy:
       type: object
       additionalProperties: false
@@ -65,6 +1023,184 @@ components:
         status:
           type: string
           const: unavailable
+    Error:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+        field:
+          type: string
+    Login:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          format: password
+          minLength: 1
+    AdminSession:
+      type: object
+      additionalProperties: false
+      required: [csrfToken]
+      properties:
+        csrfToken:
+          type: string
+    UUID:
+      type: string
+      format: uuid
+    SortOrder:
+      type: integer
+      minimum: 0
+      maximum: 2147483647
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 160
+    CategoryFields:
+      type: object
+      required: [name, sortOrder, published]
+      properties:
+        name:
+          $ref: '#/components/schemas/Name'
+        sortOrder:
+          $ref: '#/components/schemas/SortOrder'
+        published:
+          type: boolean
+    CategoryInput:
+      allOf:
+        - $ref: '#/components/schemas/CategoryFields'
+      unevaluatedProperties: false
+    Category:
+      allOf:
+        - $ref: '#/components/schemas/CategoryFields'
+        - required: [id]
+          properties:
+            id:
+              $ref: '#/components/schemas/UUID'
+      unevaluatedProperties: false
+    OptionalPositiveInteger:
+      type: [integer, 'null']
+      minimum: 1
+      maximum: 2147483647
+    NutritionAmount:
+      type: [number, 'null']
+      minimum: 0
+      maximum: 99999999.99
+      multipleOf: 0.01
+    MenuLabels:
+      type: array
+      maxItems: 30
+      items:
+        type: string
+        minLength: 1
+        maxLength: 100
+    DishFields:
+      type: object
+      required: [categoryId, name, composition, allergens, tags, priceKopecks, sortOrder, published, available]
+      properties:
+        categoryId:
+          $ref: '#/components/schemas/UUID'
+        name:
+          $ref: '#/components/schemas/Name'
+        composition:
+          type: string
+          maxLength: 4000
+        weightGrams:
+          $ref: '#/components/schemas/OptionalPositiveInteger'
+        quantity:
+          $ref: '#/components/schemas/OptionalPositiveInteger'
+        calories:
+          $ref: '#/components/schemas/NutritionAmount'
+        proteinGrams:
+          $ref: '#/components/schemas/NutritionAmount'
+        fatGrams:
+          $ref: '#/components/schemas/NutritionAmount'
+        carbohydrateGrams:
+          $ref: '#/components/schemas/NutritionAmount'
+        allergens:
+          $ref: '#/components/schemas/MenuLabels'
+        tags:
+          $ref: '#/components/schemas/MenuLabels'
+        priceKopecks:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        sortOrder:
+          $ref: '#/components/schemas/SortOrder'
+        published:
+          type: boolean
+        available:
+          type: boolean
+    DishInput:
+      allOf:
+        - $ref: '#/components/schemas/DishFields'
+      unevaluatedProperties: false
+    Dish:
+      allOf:
+        - $ref: '#/components/schemas/DishFields'
+        - required: [id, photos]
+          properties:
+            id:
+              $ref: '#/components/schemas/UUID'
+            photos:
+              type: array
+              items:
+                $ref: '#/components/schemas/Photo'
+      unevaluatedProperties: false
+    Menu:
+      type: object
+      additionalProperties: false
+      required: [categories, dishes]
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+        dishes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dish'
+    DishAvailability:
+      type: object
+      additionalProperties: false
+      required: [dishIds, available]
+      properties:
+        dishIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/UUID'
+        available:
+          type: boolean
+    Photo:
+      type: object
+      additionalProperties: false
+      required: [id, url, thumbnailUrl, sortOrder]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        url:
+          type: string
+          format: uri-reference
+        thumbnailUrl:
+          type: string
+          format: uri-reference
+        sortOrder:
+          $ref: '#/components/schemas/SortOrder'
 tags:
   - name: Health
     description: Container liveness and readiness probes.
+  - name: Catalog
+    description: Public reading of the restaurant menu.
+  - name: Admin Session
+    description: Administrator sign-in and session management.
+  - name: Catalog Administration
+    description: Changes to categories, dishes, photos and availability.
