@@ -1,60 +1,156 @@
-type AppProps = {
-  path?: string
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { adminApi, AdminApiError, errorMessage, type AdminSession } from './api'
+import { MenuWorkspace } from './MenuWorkspace'
+import { OrdersWorkspace } from './OrdersWorkspace'
+
+type AppProps = { path?: string }
+
+function showPath(path: string) {
+  if (typeof window !== 'undefined') window.history.replaceState(null, '', path)
 }
 
 export function App({ path }: AppProps) {
-  const currentPath =
-    path ?? (typeof window === 'undefined' ? '/admin/' : window.location.pathname)
+  const [checkExistingSession] = useState(() => {
+    const currentPath = path ?? (typeof window === 'undefined' ? '/admin/' : window.location.pathname)
+    return currentPath !== '/admin/sign-in'
+  })
+  const [session, setSession] = useState<AdminSession | null>(null)
+  const [loading, setLoading] = useState(checkExistingSession)
+  const [sessionError, setSessionError] = useState<string>()
+  const [retry, setRetry] = useState(0)
+  const [signingOut, setSigningOut] = useState(false)
+  const [workspace, setWorkspace] = useState<'menu' | 'orders'>('menu')
+  const [newOrderCount, setNewOrderCount] = useState(0)
 
-  if (currentPath === '/admin/sign-in') {
-    return <SignInPlaceholder />
+  useEffect(() => {
+    if (!checkExistingSession) return
+    const controller = new AbortController()
+    adminApi.session(controller.signal)
+      .then((authenticated) => {
+        if (!controller.signal.aborted) setSession(authenticated)
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        if (error instanceof AdminApiError && error.status === 401) {
+          showPath('/admin/sign-in')
+          return
+        }
+        setSessionError(errorMessage(error))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [checkExistingSession, retry])
+
+  const returnToSignIn = useCallback(() => {
+    setSession(null)
+    setSessionError(undefined)
+    setNewOrderCount(0)
+    showPath('/admin/sign-in')
+  }, [])
+
+  async function signOut() {
+    if (!session) return
+    setSigningOut(true)
+    setSessionError(undefined)
+    try {
+      await adminApi.signOut(session.csrfToken)
+      returnToSignIn()
+    } catch (error) {
+      if (error instanceof AdminApiError && error.status === 401) returnToSignIn()
+      else setSessionError(errorMessage(error))
+    } finally {
+      setSigningOut(false)
+    }
   }
 
   return (
     <div className="admin-shell">
-      <header>
-        <a className="brand" href="/">
-          Торо<span>Торо</span>
-        </a>
-        <span className="section-label">Администрирование</span>
+      <header className="admin-header">
+        <a className="brand" href="/">Торо<span>Торо</span></a>
+        {session ? (
+          <button type="button" className="secondary-action" disabled={signingOut} onClick={signOut}>
+            Выйти
+          </button>
+        ) : <a className="back-link" href="/">Открыть витрину</a>}
       </header>
-      <main className="panel">
-        <p className="eyebrow">Рабочее пространство</p>
-        <h1>Панель ресторана готовится</h1>
-        <p>
-          Управление заказами и меню будет добавлено отдельными этапами. Вход
-          подключается после появления защищённой авторизации.
-        </p>
-        <a className="primary-action" href="/admin/sign-in">
-          Открыть страницу входа
-        </a>
-      </main>
+      {session ? (
+        <>
+          {sessionError && <p className="notice workspace-notice" role="alert">{sessionError}</p>}
+          <nav className="admin-workspace-nav" aria-label="Разделы панели">
+            <button type="button" className="secondary-action" aria-pressed={workspace === 'menu'}
+              onClick={() => setWorkspace('menu')}>Меню</button>
+            <button type="button" className="secondary-action" aria-pressed={workspace === 'orders'}
+              onClick={() => setWorkspace('orders')}>
+              Заказы {newOrderCount > 0 && <span className="order-nav-count" aria-label={`${newOrderCount} новых`}>{newOrderCount}</span>}
+            </button>
+          </nav>
+          {workspace === 'menu' && <MenuWorkspace csrfToken={session.csrfToken} onSessionExpired={returnToSignIn} />}
+          <OrdersWorkspace
+            csrfToken={session.csrfToken}
+            active={workspace === 'orders'}
+            onSessionExpired={returnToSignIn}
+            onNewOrderCountChange={setNewOrderCount}
+          />
+        </>
+      ) : loading ? (
+        <main className="panel"><p role="status">Проверяем вход…</p></main>
+      ) : sessionError ? (
+        <main className="panel">
+          <h1>Панель ресторана</h1>
+          <p role="alert">{sessionError}</p>
+          <button type="button" className="primary-action" onClick={() => {
+            setLoading(true)
+            setSessionError(undefined)
+            setRetry((count) => count + 1)
+          }}>Повторить</button>
+        </main>
+      ) : (
+        <SignInForm onSignedIn={(authenticated) => {
+          showPath('/admin/')
+          setSession(authenticated)
+        }} />
+      )}
     </div>
   )
 }
 
-function SignInPlaceholder() {
+function SignInForm({ onSignedIn }: { onSignedIn: (session: AdminSession) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setError(undefined)
+    setBusy(true)
+    try {
+      onSignedIn(await adminApi.signIn(String(fields.get('login')).trim(), String(fields.get('password'))))
+    } catch (failure) {
+      setError(errorMessage(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <div className="admin-shell">
-      <header>
-        <a className="brand" href="/">
-          Торо<span>Торо</span>
-        </a>
-        <a className="back-link" href="/admin/">
-          Назад
-        </a>
-      </header>
-      <main className="panel sign-in-panel">
-        <p className="eyebrow">Безопасный доступ</p>
-        <h1>Вход администратора</h1>
-        <p>
-          Форма пока недоступна. Здесь появится настоящая серверная
-          авторизация — демонстрационные учётные данные не используются.
-        </p>
-        <div className="notice" role="status">
-          Авторизация будет подключена в изменении ресторанных операций.
-        </div>
-      </main>
-    </div>
+    <main className="panel sign-in-panel">
+      <h1>Вход администратора</h1>
+      <form className="editor-form" onSubmit={signIn}>
+        <label className="field">
+          <span>Логин</span>
+          <input name="login" autoComplete="username" autoCapitalize="none" required />
+        </label>
+        <label className="field">
+          <span>Пароль</span>
+          <input name="password" type="password" autoComplete="current-password" required />
+        </label>
+        {error && <p className="notice" role="alert">{error}</p>}
+        <button type="submit" className="primary-action" disabled={busy}>
+          {busy ? 'Вход…' : 'Войти'}
+        </button>
+      </form>
+    </main>
   )
 }

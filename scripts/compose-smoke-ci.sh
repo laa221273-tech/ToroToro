@@ -9,6 +9,7 @@ fi
 
 export COMPOSE_PROJECT_NAME="torotoro-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 export APP_PORT=18080 POSTGRES_DB=torotoro POSTGRES_USER=torotoro
+export ORDER_DELIVERY_FEE_KOPECKS=15000
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 export POSTGRES_PASSWORD
 base_url="http://127.0.0.1:$APP_PORT"
@@ -57,6 +58,20 @@ wait_http 200 /
 wait_http 200 /admin/
 wait_http 200 /api/v1/health/live
 wait_http 200 /api/v1/health/ready
+
+psql <<'SQL'
+WITH category AS (
+  INSERT INTO menu_categories (name, published) VALUES ('Тестовое меню CI', true) RETURNING id
+)
+INSERT INTO menu_items (category_id, name, composition, price_kopecks, published, available)
+SELECT id, 'Ролл для проверки заказа', 'Рис и рыба', 12500, true, true FROM category;
+SQL
+
+e2e_password=$(openssl rand -hex 20)
+printf '%s\n' "$e2e_password" | compose exec -T app /app/admin-account ci-order-admin
+TOROTORO_E2E_URL="$base_url" TOROTORO_E2E_ADMIN_USER=ci-order-admin TOROTORO_E2E_ADMIN_PASSWORD="$e2e_password" \
+  pnpm --dir web test:e2e
+unset e2e_password
 
 compose stop postgres
 wait_http 503 /api/v1/health/ready

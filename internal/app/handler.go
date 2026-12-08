@@ -38,6 +38,12 @@ func NewHandler(cfg config.Config, database readinessChecker) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, healthResponse{Status: "ok"})
 	})
+	if store, ok := database.(catalogDatabase); ok {
+		catalog := catalogAPI{db: store, mediaDir: cfg.MediaDir, trustCaddyProxy: cfg.TrustCaddyProxy}
+		catalog.register(mux)
+		orders := orderAPI{db: store, deliveryFeeKopecks: cfg.OrderDeliveryFeeKopecks, trustCaddyProxy: cfg.TrustCaddyProxy}
+		orders.register(mux, catalog)
+	}
 
 	// Unknown versioned API routes must remain 404s rather than falling through
 	// to a single-page application's index document.
@@ -57,7 +63,7 @@ type healthResponse struct {
 	Status string `json:"status"`
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload healthResponse) {
+func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
