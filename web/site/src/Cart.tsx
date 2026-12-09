@@ -1,6 +1,9 @@
 import { type CartItem, type Menu, formatPrice, reconcileCart } from './catalog'
+import { FulfillmentFields, OrderTotals } from './FulfillmentFields'
+import type { OrderPlanning } from './useOrderPlanning'
 
-export function Cart({ menu, cart, onQuantityChange, onRemove, onCheckout }: {
+export function Cart({ menu, cart, plan, onQuantityChange, onRemove, onCheckout }: {
+  plan?: OrderPlanning
   menu: Menu | null
   cart: CartItem[]
   onQuantityChange: (dishId: string, delta: number) => void
@@ -54,12 +57,16 @@ export function Cart({ menu, cart, onQuantityChange, onRemove, onCheckout }: {
           })}
         </ul>
       )}
-      {items.length > 0 && menu !== null && (
+      {items.length > 0 && menu !== null && (hasUnavailable || !plan) && (
         <div className="cart-total">
           <span>{hasUnavailable ? 'Доступные позиции' : 'Итого'}</span>
           <strong>{formatPrice(subtotal)}</strong>
         </div>
       )}
+      {items.length > 0 && plan && !hasUnavailable && <div className="order-form">
+        <FulfillmentFields plan={plan} />
+        {plan.quote && <OrderTotals quote={plan.quote} />}
+      </div>}
       {onCheckout && items.length > 0 && (
         <button type="button" className="order-submit" onClick={onCheckout}
           disabled={menu === null || hasUnavailable}>

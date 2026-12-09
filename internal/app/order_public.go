@@ -36,8 +36,10 @@ type orderItemRequest struct {
 }
 
 type orderQuoteRequest struct {
-	Fulfillment string             `json:"fulfillment"`
-	Items       []orderItemRequest `json:"items"`
+	Fulfillment  string             `json:"fulfillment"`
+	Items        []orderItemRequest `json:"items"`
+	Address      string             `json:"address,omitempty"`
+	ScheduledFor string             `json:"scheduledFor,omitempty"`
 }
 
 type orderCreateRequest struct {
@@ -66,18 +68,24 @@ type orderQuote struct {
 	SubtotalKopecks    int64       `json:"subtotalKopecks"`
 	DeliveryKopecks    int64       `json:"deliveryKopecks"`
 	TotalKopecks       int64       `json:"totalKopecks"`
+	ScheduledFor       *time.Time  `json:"scheduledFor,omitempty"`
 	Version            string      `json:"version"`
 }
 
 type orderStatus struct {
-	Number    int64      `json:"number"`
-	Status    string     `json:"status"`
-	CreatedAt time.Time  `json:"createdAt"`
-	Reason    *string    `json:"reason,omitempty"`
-	PaidAt    *time.Time `json:"paidAt,omitempty"`
+	Number          int64      `json:"number"`
+	Status          string     `json:"status"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	Reason          *string    `json:"reason,omitempty"`
+	PaidAt          *time.Time `json:"paidAt,omitempty"`
+	ScheduledFor    *time.Time `json:"scheduledFor,omitempty"`
+	DeliveryKopecks int64      `json:"deliveryKopecks"`
+	TotalKopecks    int64      `json:"totalKopecks"`
+	DeliveryMessage *string    `json:"deliveryMessage,omitempty"`
 }
 
 func (request *orderQuoteRequest) validate() error {
+	request.Address = strings.TrimSpace(request.Address)
 	if request.Fulfillment != "delivery" && request.Fulfillment != "pickup" {
 		return catalogError{Status: http.StatusBadRequest, Message: "Выберите доставку или самовывоз.", Field: "fulfillment"}
 	}
@@ -111,14 +119,12 @@ func (request *orderCreateRequest) validate() error {
 	}
 	request.Phone = phone
 	request.Address = strings.TrimSpace(request.Address)
-	if request.Fulfillment == "delivery" {
-		if !validOrderText(request.Address, 5, 400) || !strings.ContainsFunc(request.Address, unicode.IsLetter) ||
-			!strings.ContainsFunc(request.Address, unicode.IsDigit) {
-			return catalogError{Status: http.StatusBadRequest, Message: "Укажите улицу и номер дома.", Field: "address"}
-		}
-	} else {
+	if request.Fulfillment == "pickup" {
 		request.Address = ""
 	}
+	// Keep the create payload's original field order for idempotent retries of
+	// orders accepted before address-aware quotes were introduced.
+	request.orderQuoteRequest.Address = request.Address
 	if !request.Consent {
 		return catalogError{Status: http.StatusBadRequest, Message: "Подтвердите согласие на обработку данных заказа.", Field: "consent"}
 	}
@@ -212,7 +218,7 @@ func (api orderAPI) calculateQuote(ctx context.Context, tx pgx.Tx, request order
 		ids[i] = item.DishID
 	}
 	query := `
-		SELECT d.id::text, d.name, d.composition, d.price_kopecks, (c.published AND d.published AND d.available)
+		SELECT d.id::text, d.name, d.composition, COALESCE(d.discount_price_kopecks, d.price_kopecks), (c.published AND d.published AND d.available)
 		FROM menu_items d JOIN menu_categories c ON c.id = d.category_id
 		WHERE d.id = ANY(ARRAY(SELECT unnest($1::text[])::uuid))
 		ORDER BY d.id`
@@ -253,11 +259,21 @@ func (api orderAPI) calculateQuote(ctx context.Context, tx pgx.Tx, request order
 		quote.SubtotalKopecks += line.LineTotalKopecks
 		quote.Items = append(quote.Items, line)
 	}
-	if request.Fulfillment == "delivery" && quote.SubtotalKopecks < freeDeliveryKopecks && len(quote.Items) != 0 {
-		if api.deliveryFeeKopecks <= 0 {
-			return quote, catalogError{Status: http.StatusServiceUnavailable, Message: "Стоимость доставки пока недоступна.", Field: "fulfillment"}
+	rules, cityFee, now, err := loadOrderRules(ctx, tx, lockMenu)
+	if err != nil {
+		return quote, err
+	}
+	if request.Fulfillment == "delivery" {
+		if err := validateDeliveryAddress(request.Address, rules.ContactPhone, lockMenu); err != nil {
+			return quote, err
 		}
-		quote.DeliveryKopecks = api.deliveryFeeKopecks
+	}
+	quote.ScheduledFor, err = rules.checkTime(now, request.ScheduledFor)
+	if err != nil {
+		return quote, err
+	}
+	if len(quote.Items) != 0 {
+		quote.DeliveryKopecks = deliveryCharge(request.Fulfillment, request.Address, quote.SubtotalKopecks, cityFee)
 	}
 	if quote.DeliveryKopecks > maxOrderKopecks-quote.SubtotalKopecks {
 		return quote, catalogError{Status: http.StatusUnprocessableEntity, Message: "Сумма заказа слишком велика.", Field: "items"}
@@ -275,7 +291,9 @@ func (api orderAPI) calculateQuote(ctx context.Context, tx pgx.Tx, request order
 
 type changedOrderQuote struct{ Quote orderQuote }
 
-func (e changedOrderQuote) Error() string { return "Состав или стоимость заказа изменились." }
+func (e changedOrderQuote) Error() string {
+	return "Состав или стоимость заказа изменились."
+}
 
 func (api orderAPI) create(w http.ResponseWriter, r *http.Request) {
 	if !api.allowGuestOrder(w, r) {
@@ -333,10 +351,11 @@ func (api orderAPI) placeOrder(ctx context.Context, request orderCreateRequest, 
 		}
 		var storedRequestHash, storedTokenHash []byte
 		err := tx.QueryRow(ctx, `
-			SELECT o.number, o.status, o.created_at, o.decline_reason, o.paid_at, a.request_hash, o.status_token_hash
+			SELECT o.number, o.status, o.created_at, o.decline_reason, o.paid_at, o.scheduled_for, o.delivery_kopecks, o.total_kopecks, o.delivery_message, a.request_hash, o.status_token_hash
 			FROM guest_order_attempts a JOIN guest_orders o ON o.number = a.order_number
 			WHERE a.key_hash = $1`, key[:]).
 			Scan(&response.Number, &response.Status, &response.CreatedAt, &response.Reason, &response.PaidAt,
+				&response.ScheduledFor, &response.DeliveryKopecks, &response.TotalKopecks, &response.DeliveryMessage,
 				&storedRequestHash, &storedTokenHash)
 		if err == nil {
 			if subtle.ConstantTimeCompare(storedRequestHash, requestHash[:]) != 1 ||
@@ -369,12 +388,12 @@ func insertGuestOrder(ctx context.Context, tx pgx.Tx, request orderCreateRequest
 	var response orderStatus
 	err := tx.QueryRow(ctx, `
 		INSERT INTO guest_orders (status, status_token_hash, fulfillment, customer_name, phone, address,
-			payment_method, subtotal_kopecks, delivery_kopecks, total_kopecks)
-		VALUES ('new', $1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9)
+			payment_method, subtotal_kopecks, delivery_kopecks, total_kopecks, scheduled_for)
+		VALUES ('new', $1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10)
 		ON CONFLICT (status_token_hash) DO NOTHING
-		RETURNING number, status, created_at`, token[:], request.Fulfillment, request.Name, request.Phone, request.Address,
-		request.PaymentMethod, quote.SubtotalKopecks, quote.DeliveryKopecks, quote.TotalKopecks).
-		Scan(&response.Number, &response.Status, &response.CreatedAt)
+		RETURNING number, status, created_at, scheduled_for, delivery_kopecks, total_kopecks`, token[:], request.Fulfillment, request.Name, request.Phone, request.Address,
+		request.PaymentMethod, quote.SubtotalKopecks, quote.DeliveryKopecks, quote.TotalKopecks, quote.ScheduledFor).
+		Scan(&response.Number, &response.Status, &response.CreatedAt, &response.ScheduledFor, &response.DeliveryKopecks, &response.TotalKopecks)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return response, catalogError{Status: http.StatusConflict, Message: "Подготовьте новый доступ к статусу.", Field: "orderToken"}
 	}
@@ -413,9 +432,9 @@ func (api orderAPI) status(w http.ResponseWriter, r *http.Request) {
 	}
 	var result orderStatus
 	err = api.db.QueryRow(r.Context(), `
-		SELECT number, status, created_at, decline_reason, paid_at FROM guest_orders
+		SELECT number, status, created_at, decline_reason, paid_at, scheduled_for, delivery_kopecks, total_kopecks, delivery_message FROM guest_orders
 		WHERE number = $1 AND status_token_hash = $2`, number, token[:]).
-		Scan(&result.Number, &result.Status, &result.CreatedAt, &result.Reason, &result.PaidAt)
+		Scan(&result.Number, &result.Status, &result.CreatedAt, &result.Reason, &result.PaidAt, &result.ScheduledFor, &result.DeliveryKopecks, &result.TotalKopecks, &result.DeliveryMessage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		apiError(w, http.StatusNotFound, "Заказ не найден.", "")
 		return

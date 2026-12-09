@@ -18,8 +18,9 @@ func TestGuestOrderQuoteAndRetryWithPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	pool := openCatalogTestDatabase(t, ctx)
-	const fee = int64(17000)
-	mux := NewHandler(config.Config{OrderDeliveryFeeKopecks: fee}, pool)
+	const fee = int64(15000)
+	mux := NewHandler(config.Config{}, pool)
+	openTestSchedule(t, ctx, pool)
 
 	var dishID string
 	if err := pool.QueryRow(ctx, `
@@ -31,7 +32,7 @@ func TestGuestOrderQuoteAndRetryWithPostgres(t *testing.T) {
 		RETURNING id::text`).Scan(&dishID); err != nil {
 		t.Fatal(err)
 	}
-	quoteInput := orderQuoteRequest{Fulfillment: "delivery", Items: []orderItemRequest{{DishID: dishID, Quantity: 1}}}
+	quoteInput := orderQuoteRequest{Fulfillment: "delivery", Address: "ул. Тестовая, 10", Items: []orderItemRequest{{DishID: dishID, Quantity: 1}}}
 	quote := func(input orderQuoteRequest) orderQuote {
 		t.Helper()
 		return requireGuestOrderJSON[orderQuote](t, guestOrderRequest(mux, http.MethodPost, "/api/v1/orders/quote",

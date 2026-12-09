@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -79,13 +80,14 @@ func (api catalogAPI) saveCategory(w http.ResponseWriter, r *http.Request, sessi
 func (api catalogAPI) saveDish(w http.ResponseWriter, r *http.Request, session adminSession) {
 	var input struct {
 		dishFields
-		Composition  *string   `json:"composition"`
-		Allergens    *[]string `json:"allergens"`
-		Tags         *[]string `json:"tags"`
-		PriceKopecks *int64    `json:"priceKopecks"`
-		SortOrder    *int      `json:"sortOrder"`
-		Published    *bool     `json:"published"`
-		Available    *bool     `json:"available"`
+		Composition   *string         `json:"composition"`
+		Allergens     *[]string       `json:"allergens"`
+		Tags          *[]string       `json:"tags"`
+		PriceKopecks  *int64          `json:"priceKopecks"`
+		DiscountPrice json.RawMessage `json:"discountPriceKopecks"`
+		SortOrder     *int            `json:"sortOrder"`
+		Published     *bool           `json:"published"`
+		Available     *bool           `json:"available"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
@@ -122,6 +124,17 @@ func (api catalogAPI) saveDish(w http.ResponseWriter, r *http.Request, session a
 	value.Composition, value.Allergens, value.Tags = *input.Composition, *input.Allergens, *input.Tags
 	value.PriceKopecks, value.SortOrder = *input.PriceKopecks, *input.SortOrder
 	value.Published, value.Available = *input.Published, *input.Available
+	if input.DiscountPrice != nil {
+		if err := json.Unmarshal(input.DiscountPrice, &value.DiscountPriceKopecks); err != nil {
+			apiError(w, http.StatusBadRequest, "Укажите цену со скидкой в копейках.", "discountPriceKopecks")
+			return
+		}
+	}
+	discountError := catalogError{400, "Цена со скидкой должна быть от нуля до исходной цены.", "discountPriceKopecks"}
+	if value.DiscountPriceKopecks != nil && (*value.DiscountPriceKopecks < 0 || *value.DiscountPriceKopecks > value.PriceKopecks) {
+		handleCatalogError(w, discountError)
+		return
+	}
 	if err := validateDish(&value); err != nil {
 		handleCatalogError(w, err)
 		return
@@ -141,9 +154,9 @@ func (api catalogAPI) saveDish(w http.ResponseWriter, r *http.Request, session a
 		if id == "" {
 			if err := tx.QueryRow(ctx, `
 				INSERT INTO menu_items (category_id, name, composition, weight_grams, quantity, calories, protein_grams,
-					fat_grams, carbohydrate_grams, allergens, tags, price_kopecks, sort_order, published, available)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-				RETURNING id::text`, args...).Scan(&id); err != nil {
+					fat_grams, carbohydrate_grams, allergens, tags, price_kopecks, sort_order, published, available, discount_price_kopecks)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+				RETURNING id::text`, append(args, value.DiscountPriceKopecks)...).Scan(&id); err != nil {
 				return err
 			}
 			if err := value.scan(tx.QueryRow(ctx, "SELECT "+dishColumns+" FROM menu_items WHERE id = $1", id)); err != nil {
@@ -155,11 +168,17 @@ func (api catalogAPI) saveDish(w http.ResponseWriter, r *http.Request, session a
 		if err := before.scan(tx.QueryRow(ctx, "SELECT "+dishColumns+" FROM menu_items WHERE id = $1 FOR UPDATE", id)); err != nil {
 			return err
 		}
+		if input.DiscountPrice == nil {
+			value.DiscountPriceKopecks = before.DiscountPriceKopecks
+			if value.DiscountPriceKopecks != nil && *value.DiscountPriceKopecks > value.PriceKopecks {
+				return discountError
+			}
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE menu_items SET category_id = $1, name = $2, composition = $3, weight_grams = $4, quantity = $5,
 				calories = $6, protein_grams = $7, fat_grams = $8, carbohydrate_grams = $9, allergens = $10, tags = $11,
-				price_kopecks = $12, sort_order = $13, published = $14, available = $15, updated_at = now() WHERE id = $16`,
-			append(args, id)...); err != nil {
+				price_kopecks = $12, sort_order = $13, published = $14, available = $15, discount_price_kopecks = $16, updated_at = now() WHERE id = $17`,
+			append(args, value.DiscountPriceKopecks, id)...); err != nil {
 			return err
 		}
 		if err := value.scan(tx.QueryRow(ctx, "SELECT "+dishColumns+" FROM menu_items WHERE id = $1", id)); err != nil {

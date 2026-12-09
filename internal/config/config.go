@@ -2,7 +2,6 @@ package config
 
 import (
 	"os"
-	"strconv"
 	"time"
 )
 
@@ -17,32 +16,35 @@ const (
 // can be configured through DATABASE_URL or the standard PGHOST, PGPORT,
 // PGDATABASE, PGUSER, PGPASSWORD and PGSSLMODE variables understood by pgx.
 type Config struct {
-	HTTPAddr                string
-	DatabaseURL             string
-	SiteDir                 string
-	AdminDir                string
-	MediaDir                string
-	TrustCaddyProxy         bool
-	OrderDeliveryFeeKopecks int64
-	ReadinessDelay          time.Duration
-	ShutdownTimeout         time.Duration
+	HTTPAddr         string
+	DatabaseURL      string
+	SiteDir          string
+	AdminDir         string
+	MediaDir         string
+	TrustCaddyProxy  bool
+	TelegramBotToken string
+	TelegramChatID   string
+	TelegramAdminURL string
+	ReadinessDelay   time.Duration
+	ShutdownTimeout  time.Duration
 }
 
 // Load reads configuration from the environment and applies development-safe
 // defaults. An empty DatabaseURL is intentional: pgx then reads libpq PG*
 // variables and, if none are present, uses its own connection defaults.
 func Load() Config {
-	orderDeliveryFee, _ := strconv.ParseInt(os.Getenv("ORDER_DELIVERY_FEE_KOPECKS"), 10, 64)
 	return Config{
-		HTTPAddr:                valueOrDefault("HTTP_ADDR", defaultHTTPAddr),
-		DatabaseURL:             os.Getenv("DATABASE_URL"),
-		SiteDir:                 valueOrDefault("SITE_DIR", defaultSiteDir),
-		AdminDir:                valueOrDefault("ADMIN_DIR", defaultAdminDir),
-		MediaDir:                valueOrDefault("MEDIA_DIR", defaultMediaDir),
-		TrustCaddyProxy:         os.Getenv("TRUST_CADDY_PROXY") == "true",
-		OrderDeliveryFeeKopecks: orderDeliveryFee,
-		ReadinessDelay:          2 * time.Second,
-		ShutdownTimeout:         10 * time.Second,
+		HTTPAddr:         valueOrDefault("HTTP_ADDR", defaultHTTPAddr),
+		DatabaseURL:      os.Getenv("DATABASE_URL"),
+		SiteDir:          valueOrDefault("SITE_DIR", defaultSiteDir),
+		AdminDir:         valueOrDefault("ADMIN_DIR", defaultAdminDir),
+		MediaDir:         valueOrDefault("MEDIA_DIR", defaultMediaDir),
+		TrustCaddyProxy:  os.Getenv("TRUST_CADDY_PROXY") == "true",
+		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
+		TelegramChatID:   os.Getenv("TELEGRAM_CHAT_ID"),
+		TelegramAdminURL: os.Getenv("TELEGRAM_ADMIN_URL"),
+		ReadinessDelay:   2 * time.Second,
+		ShutdownTimeout:  10 * time.Second,
 	}
 }
 

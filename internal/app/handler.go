@@ -41,7 +41,7 @@ func NewHandler(cfg config.Config, database readinessChecker) http.Handler {
 	if store, ok := database.(catalogDatabase); ok {
 		catalog := catalogAPI{db: store, mediaDir: cfg.MediaDir, trustCaddyProxy: cfg.TrustCaddyProxy}
 		catalog.register(mux)
-		orders := orderAPI{db: store, deliveryFeeKopecks: cfg.OrderDeliveryFeeKopecks, trustCaddyProxy: cfg.TrustCaddyProxy}
+		orders := orderAPI{db: store, trustCaddyProxy: cfg.TrustCaddyProxy}
 		orders.register(mux, catalog)
 	}
 

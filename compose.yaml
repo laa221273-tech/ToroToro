@@ -39,7 +39,9 @@ services:
     restart: unless-stopped
     environment:
       <<: *database-env
-      ORDER_DELIVERY_FEE_KOPECKS: ${ORDER_DELIVERY_FEE_KOPECKS:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_ADMIN_URL: ${TELEGRAM_ADMIN_URL:-}
     depends_on:
       postgres:
         condition: service_healthy

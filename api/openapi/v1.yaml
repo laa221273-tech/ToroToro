@@ -4,10 +4,222 @@ info:
   version: 1.0.0
   description: >-
     Versioned HTTP contract for the ToroToro restaurant service, menu catalog and guest orders.
-    JSON request bodies are limited to 64 KiB.
+    JSON request bodies are limited to 128 KiB.
 servers:
   - url: /api/v1
 paths:
+  /order-availability:
+    get:
+      operationId: getOrderAvailability
+      summary: Read the available times for a Tomsk date
+      tags: [Operations]
+      security: []
+      parameters:
+        - {name: date, in: query, schema: {type: string, format: date}, description: Today or a future calendar date in Asia/Tomsk. Defaults to today.}
+      responses:
+        '200':
+          description: Includes the local schedule and contact phone even while ordering is closed or paused.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Availability'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/operations/schedule:
+    get:
+      operationId: getOperationsSchedule
+      summary: Read the weekly schedule and dated exceptions
+      tags: [Operations]
+      security:
+        - AdminSession: []
+      responses:
+        '200':
+          description: Read the weekly schedule and dated exceptions.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestaurantSchedule'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: setOperationsSchedule
+      summary: Replace the restaurant schedule and ordering rules
+      tags: [Operations]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RestaurantScheduleInput'}
+      responses:
+        '200':
+          description: Replace the restaurant schedule and ordering rules.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestaurantSchedule'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/delivery-tariff:
+    get:
+      operationId: getCityDeliveryTariff
+      summary: Read the standard city delivery fee
+      tags: [Operations]
+      security:
+        - AdminSession: []
+      responses:
+        '200':
+          description: Read the standard city delivery fee.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CityTariff'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: setCityDeliveryTariff
+      summary: Update the standard city delivery fee for future quotes
+      tags: [Operations]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CityTariff'}
+      responses:
+        '200':
+          description: Update the standard city delivery fee for future quotes.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CityTariff'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/orders/{number}/delivery-fee:
+    post:
+      operationId: adjustOrderDeliveryFee
+      summary: Waive or adjust the fee on a new order
+      tags: [Operations]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      parameters:
+        - {$ref: '#/components/parameters/OrderNumber'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeliveryAdjustment'}
+      responses:
+        '200':
+          description: Waive or adjust the fee on a new order.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminOrder'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
+        '409':
+          $ref: '#/components/responses/OrderTransitionConflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/orders/report:
+    get:
+      operationId: getShiftReport
+      summary: Read ordered and paid amounts for a shift
+      tags: [Operations]
+      security:
+        - AdminSession: []
+      parameters:
+        - {$ref: '#/components/parameters/OrderSearchDate'}
+        - {name: q, in: query, schema: {type: string}, description: Order number or telephone.}
+        - {name: status, in: query, schema: {type: string, enum: [new, accepted, declined, paid]}}
+        - {name: fulfillment, in: query, schema: {$ref: '#/components/schemas/OrderFulfillment'}}
+      responses:
+        '200':
+          description: Read ordered and paid amounts for a shift.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShiftReport'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/orders/report.csv:
+    get:
+      operationId: exportShiftReport
+      summary: Export filtered shift orders as CSV
+      tags: [Operations]
+      security:
+        - AdminSession: []
+      parameters:
+        - {$ref: '#/components/parameters/OrderSearchDate'}
+        - {name: q, in: query, schema: {type: string}, description: Order number or telephone.}
+        - {name: status, in: query, schema: {type: string, enum: [new, accepted, declined, paid]}}
+        - {name: fulfillment, in: query, schema: {$ref: '#/components/schemas/OrderFulfillment'}}
+      responses:
+        '200':
+          description: Export filtered shift orders as CSV.
+          content:
+            text/csv:
+              schema: {type: string}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/orders/audit:
+    get:
+      operationId: getOperationsAudit
+      summary: Read the change history for a shift
+      tags: [Operations]
+      security:
+        - AdminSession: []
+      parameters:
+        - {$ref: '#/components/parameters/ShiftDate'}
+      responses:
+        '200':
+          description: Read the change history for a shift.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OperationsAudit'}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /health/live:
     get:
       operationId: getLiveness
@@ -73,13 +285,18 @@ paths:
               $ref: '#/components/schemas/OrderQuoteInput'
       responses:
         '200':
-          description: The current quote identifies unavailable dishes separately from the available priced items.
+          description: The current quote uses the selling prices after discounts and the delivery fee for the entered address. Unavailable dishes are listed separately.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/OrderQuote'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          $ref: '#/components/responses/InvalidOrderInput'
+        '409':
+          description: Ordering is paused, immediate fulfillment is closed, or the selected time is no longer offered. The error field is scheduledFor.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
         '413':
           $ref: '#/components/responses/TooLarge'
         '415':
@@ -90,15 +307,14 @@ paths:
           $ref: '#/components/responses/OrderRateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/DeliveryTariffUnavailable'
   /orders:
     post:
       operationId: createGuestOrder
       summary: Create a guest order from a confirmed quote
       description: >-
         Send the same body, idempotency key and order token after an uncertain result.
-        If availability or the quote changed, review the updated quote before confirming again.
+        Review a replacement quote when prices or menu availability change.
+        If the selected time is no longer available, request current times and select an available option.
       tags: [Guest Orders]
       security: []
       parameters:
@@ -124,9 +340,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/GuestOrderStatus'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          $ref: '#/components/responses/InvalidOrderInput'
         '409':
-          description: The quote changed, an item became unavailable, or the attempt key or order token conflicts with a previous request.
+          description: >-
+            A version or menu conflict includes an updated quote. A pause, closure or unavailable
+            time returns field scheduledFor. Attempt-key and order-token conflicts identify the conflicting field.
           content:
             application/json:
               schema:
@@ -141,8 +359,6 @@ paths:
           $ref: '#/components/responses/OrderRateLimited'
         '500':
           $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/DeliveryTariffUnavailable'
   /orders/{number}/status:
     parameters:
       - $ref: '#/components/parameters/OrderNumber'
@@ -591,6 +807,17 @@ components:
       name: X-Order-Token
       description: The original 32-byte random token in canonical unpadded base64url, generated by the client when creating the order.
   parameters:
+    OrderSearchDate:
+      name: date
+      in: query
+      description: Tomsk shift date. Omit only with a nonempty order number or telephone search to include all dates.
+      schema: {type: string, format: date}
+    ShiftDate:
+      name: date
+      in: query
+      required: true
+      description: Shift date in Asia/Tomsk.
+      schema: {type: string, format: date}
     ID:
       name: id
       in: path
@@ -740,8 +967,10 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-    DeliveryTariffUnavailable:
-      description: The order requires a delivery charge and the charge has not been configured.
+    InvalidOrderInput:
+      description: >-
+        Invalid order fields or selection. An incomplete or out-of-area delivery address returns field
+        address and the restaurant contact phone in the message. An invalid time format returns field scheduledFor.
       content:
         application/json:
           schema:
@@ -753,6 +982,116 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    OpeningHours:
+      type: [object, 'null']
+      description: A local opening interval within one day, or null for a closed day. Closing time must follow opening time.
+      additionalProperties: false
+      required: [open, close]
+      properties:
+        open: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', example: '14:00'}
+        close: {type: string, pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$', example: '23:00'}
+    RestaurantScheduleInput:
+      type: object
+      additionalProperties: false
+      required: [weekly, exceptions, intervalMinutes, contactPhone]
+      properties:
+        weekly:
+          type: object
+          description: ISO weekday numbers 1 (Monday) through 7 (Sunday).
+          minProperties: 7
+          maxProperties: 7
+          propertyNames: {pattern: '^[1-7]$'}
+          additionalProperties: {$ref: '#/components/schemas/OpeningHours'}
+        exceptions:
+          type: object
+          description: Local calendar dates overriding the weekly schedule.
+          propertyNames: {format: date}
+          additionalProperties: {$ref: '#/components/schemas/OpeningHours'}
+        paused: {type: boolean, default: false}
+        preordersEnabled: {type: boolean, default: false}
+        preordersWhenClosed: {type: boolean, default: false}
+        prepMinutes: {type: integer, minimum: 0, maximum: 1440, default: 0}
+        intervalMinutes: {type: integer, minimum: 1, maximum: 1440}
+        contactPhone: {type: string, description: A restaurant phone number in a supported local or international format.}
+    RestaurantSchedule:
+      allOf:
+        - $ref: '#/components/schemas/RestaurantScheduleInput'
+      required: [paused, preordersEnabled, preordersWhenClosed, prepMinutes]
+    Availability:
+      type: object
+      required: [date, today, acceptingNow, preordersEnabled, slots, message, schedule, contactPhone]
+      properties:
+        date: {type: string, format: date}
+        today: {type: string, format: date}
+        acceptingNow: {type: boolean}
+        preordersEnabled: {type: boolean}
+        slots: {type: array, items: {type: string, format: date-time}}
+        message: {type: string}
+        schedule: {type: string}
+        contactPhone: {type: string}
+    CityTariff:
+      type: object
+      required: [cityFeeKopecks]
+      properties:
+        cityFeeKopecks: {$ref: '#/components/schemas/OrderPrice'}
+    DeliveryAdjustment:
+      oneOf:
+        - type: object
+          required: [mode]
+          properties:
+            mode: {const: waive}
+        - type: object
+          required: [mode, deliveryKopecks, reason, consent]
+          properties:
+            mode: {const: checkpoint}
+            deliveryKopecks: {$ref: '#/components/schemas/OrderPrice'}
+            reason: {type: string, minLength: 1}
+            consent: {const: true}
+    ShiftReport:
+      type: object
+      required: [date, orders, summary]
+      properties:
+        date:
+          description: The selected shift date, or an empty string for a search across dates.
+          oneOf:
+            - {type: string, format: date}
+            - {const: ''}
+        orders: {type: array, items: {$ref: '#/components/schemas/AdminOrder'}}
+        summary:
+          type: object
+          description: Order totals use the creation date. Revenue, average paid check and popular dishes use the payment date. Without a date the figures cover all matching orders.
+          required: [orderCount, orderedKopecks, paidCount, revenueKopecks, averagePaidKopecks, declinedCount, popularDishes]
+          properties:
+            orderCount: {type: integer}
+            orderedKopecks: {$ref: '#/components/schemas/OrderPrice'}
+            paidCount: {type: integer}
+            revenueKopecks: {$ref: '#/components/schemas/OrderPrice'}
+            averagePaidKopecks: {$ref: '#/components/schemas/OrderPrice'}
+            declinedCount: {type: integer}
+            popularDishes:
+              type: array
+              items:
+                type: object
+                required: [dishId, name, quantity]
+                properties:
+                  dishId: {$ref: '#/components/schemas/UUID'}
+                  name: {type: string}
+                  quantity: {type: integer}
+    OperationsAudit:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            required: [action, actor, at, detail]
+            properties:
+              action: {type: string}
+              actor: {type: string}
+              at: {type: string, format: date-time}
+              orderNumber: {$ref: '#/components/schemas/OrderNumber'}
+              detail: {type: string}
     OrderNumber:
       type: integer
       format: int64
@@ -783,7 +1122,23 @@ components:
     OrderSelection:
       type: object
       required: [fulfillment, items]
+      if:
+        properties:
+          fulfillment: {const: delivery}
+      then:
+        required: [address]
       properties:
+        address:
+          type: string
+          description: >-
+            Enter a residential address in Seversk or the meeting point at any checkpoint.
+            An Iglakovo location may be quoted before entering the house number. For order creation
+            a residential address must include the house number. Up to 400 characters after trimming.
+            Ignored for pickup.
+        scheduledFor:
+          type: string
+          format: date-time
+          description: One of the offered times. Omit for immediate fulfillment during opening hours with sufficient preparation time.
         fulfillment:
           $ref: '#/components/schemas/OrderFulfillment'
         items:
@@ -822,20 +1177,11 @@ components:
         phone:
           type: string
           description: Customer phone number in a supported local or international format, normalized to E.164.
-        address:
-          type: string
-          description: Delivery address, 5 to 400 characters after trimming, with at least one letter and digit. Ignored for pickup.
         consent:
           type: boolean
           const: true
         paymentMethod:
           $ref: '#/components/schemas/OrderPaymentMethod'
-      if:
-        properties:
-          fulfillment:
-            const: delivery
-      then:
-        required: [address]
     OrderItemSnapshot:
       type: object
       additionalProperties: false
@@ -862,7 +1208,7 @@ components:
           $ref: '#/components/schemas/OrderPrice'
         deliveryKopecks:
           $ref: '#/components/schemas/OrderPrice'
-          description: Zero for pickup and for delivery when the subtotal is at least 100000 kopecks.
+          description: Free for pickup and for all Seversk addresses at or above 100000 kopecks after discounts. Below the threshold Iglakovo and any checkpoint cost 20000 kopecks. Other city addresses use the configurable city fee, initially 15000 kopecks.
         totalKopecks:
           $ref: '#/components/schemas/OrderPrice'
           description: Subtotal plus delivery fees.
@@ -873,6 +1219,7 @@ components:
       unevaluatedProperties: false
       required: [fulfillment, items, unavailableDishIds, version]
       properties:
+        scheduledFor: {type: string, format: date-time}
         fulfillment:
           $ref: '#/components/schemas/OrderFulfillment'
         items:
@@ -898,8 +1245,12 @@ components:
           $ref: '#/components/schemas/OrderQuote'
     GuestOrderStatusFields:
       type: object
-      required: [number, status, createdAt]
+      required: [number, status, createdAt, deliveryKopecks, totalKopecks]
       properties:
+        deliveryKopecks: {$ref: '#/components/schemas/OrderPrice'}
+        totalKopecks: {$ref: '#/components/schemas/OrderPrice'}
+        deliveryMessage: {type: string}
+        scheduledFor: {type: string, format: date-time}
         number:
           $ref: '#/components/schemas/OrderNumber'
         status:
@@ -925,8 +1276,9 @@ components:
         - $ref: '#/components/schemas/GuestOrderStatusFields'
         - $ref: '#/components/schemas/OrderTotals'
       unevaluatedProperties: false
-      required: [fulfillment, name, phone, paymentMethod, items]
+      required: [fulfillment, name, phone, paymentMethod, items, canAdjustCheckpointFee]
       properties:
+        canAdjustCheckpointFee: {type: boolean}
         fulfillment:
           $ref: '#/components/schemas/OrderFulfillment'
         name:
@@ -1129,8 +1481,17 @@ components:
           $ref: '#/components/schemas/MenuLabels'
         priceKopecks:
           type: integer
+          description: Base price in the admin catalog and effective selling price in the public menu.
           minimum: 0
           maximum: 9007199254740991
+        discountPriceKopecks:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 9007199254740991
+          description: >-
+            Optional selling price after discounts. It cannot exceed the base price. Omit it on an update
+            to retain the current discount, or send null to clear it. An active discounted price is also
+            exposed as priceKopecks in the public menu and used in order quotes.
         sortOrder:
           $ref: '#/components/schemas/SortOrder'
         published:

@@ -1,18 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { adminApi, AdminApiError, errorMessage, type AdminOrder, type OrderArchive } from './api'
-import { formatPrice } from './MenuEditors'
+import { adminApi, AdminApiError, errorMessage, type AdminOrder, type DeliveryChange, type OrderArchive } from './api'
+import { decimalPrice, formatPrice, priceInKopecks } from './MenuEditors'
+import { ShiftReport, statusNames } from './ShiftReport'
 
 const timeZone = 'Asia/Tomsk'
 const orderClock = new Intl.DateTimeFormat('ru-RU', { timeZone, hour: '2-digit', minute: '2-digit' })
 const orderDate = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
 const pollInterval = 5_000
-
-const statusNames: Record<AdminOrder['status'], string> = {
-  new: 'Новый',
-  accepted: 'Ожидает оплаты',
-  declined: 'Отклонён',
-  paid: 'Оплачен',
-}
 
 function todayInTomsk() {
   const parts = orderDate.formatToParts(new Date())
@@ -42,16 +36,18 @@ function playOrderChime(context: AudioContext) {
 }
 
 type Props = {
+  linkedOrder?: number
   active: boolean
   csrfToken: string
   onSessionExpired: () => void
   onNewOrderCountChange: (count: number) => void
 }
 
-type OrderAction = 'accept' | 'decline' | 'pay'
+type OrderAction = 'accept' | 'decline' | 'pay' | DeliveryChange
 
-export function OrdersWorkspace({ active, csrfToken, onSessionExpired, onNewOrderCountChange }: Props) {
-  const [section, setSection] = useState<'queue' | 'archive'>('queue')
+export function OrdersWorkspace({ linkedOrder, active, csrfToken, onSessionExpired, onNewOrderCountChange }: Props) {
+  const [section, setSection] = useState<'queue' | 'archive' | 'report' | 'audit'>('queue')
+  const [reportSearch, setReportSearch] = useState('')
   const [orders, setOrders] = useState<AdminOrder[]>()
   const [date, setDate] = useState(todayInTomsk)
   const [archive, setArchive] = useState<{ date: string; data: OrderArchive }>()
@@ -68,6 +64,16 @@ export function OrdersWorkspace({ active, csrfToken, onSessionExpired, onNewOrde
   const soundOn = useRef(false)
   const refreshQueue = useRef<() => void>(() => {})
   const previousNewOrders = useRef<Set<number> | null>(null)
+  const focusedOrder = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    if (!active || section !== 'queue' || !linkedOrder || focusedOrder.current === linkedOrder || !orders) return
+    const heading = document.getElementById('order-title-' + linkedOrder)
+    if (heading) {
+      heading.focus()
+      focusedOrder.current = linkedOrder
+    }
+  }, [active, linkedOrder, section, orders])
 
   useEffect(() => {
     let request: AbortController | undefined
@@ -168,15 +174,15 @@ export function OrdersWorkspace({ active, csrfToken, onSessionExpired, onNewOrde
     setActionError(undefined)
     setMessage('')
     try {
-      const updated = action === 'pay'
+      const updated = typeof action === 'object' ? await adminApi.adjustDelivery(number, action, csrfToken) : action === 'pay'
         ? await adminApi.payOrder(number, csrfToken)
         : await adminApi.decideOrder(number, action, csrfToken, reason)
       setOrders((current) => current?.flatMap((entry) => {
         if (entry.number !== number) return [entry]
-        return updated.status === 'accepted' ? [updated] : []
+        return updated.status === 'accepted' || updated.status === 'new' ? [updated] : []
       }))
       setArchiveVersion((current) => current + 1)
-      setMessage(action === 'pay' ? `Оплата заказа №${number} зафиксирована.` :
+      setMessage(typeof action === 'object' ? `Стоимость доставки заказа №${number} обновлена.` : action === 'pay' ? `Оплата заказа №${number} зафиксирована.` :
         action === 'accept' ? `Заказ №${number} подтверждён.` : `Заказ №${number} отклонён.`)
     } catch (error) {
       if (isSessionExpired(error)) onSessionExpired()
@@ -204,6 +210,8 @@ export function OrdersWorkspace({ active, csrfToken, onSessionExpired, onNewOrde
             setArchiveError(undefined)
             setSection('archive')
           }}>Архив</button>
+          <button type="button" aria-pressed={section === 'report'} onClick={() => { setReportSearch(''); setSection('report') }}>Отчёт</button>
+          <button type="button" aria-pressed={section === 'audit'} onClick={() => setSection('audit')}>Журнал</button>
         </nav>
       </div>
 
@@ -226,13 +234,17 @@ export function OrdersWorkspace({ active, csrfToken, onSessionExpired, onNewOrde
           )}
           {!orders && !loadError && <p role="status">Загружаем заказы…</p>}
           {orders?.length === 0 && <p className="muted">Активных заказов нет.</p>}
+          {linkedOrder && orders && !orders.some((order) => order.number === linkedOrder) &&
+            <button type="button" className="secondary-action" onClick={() => { setReportSearch('№' + linkedOrder); setSection('report') }}>
+              Найти заказ №{linkedOrder} в отчёте
+            </button>}
           <div className="order-cards">
             {orders?.map((order) => (
               <OrderCard key={order.number} order={order} busy={busyOrders.has(order.number)} onAction={changeOrder} />
             ))}
           </div>
         </section>
-      ) : (
+      ) : section === 'archive' ? (
         <section className="surface" aria-label="Суточный архив">
           <div className="surface-heading order-list-heading">
             <h2>Суточный архив</h2>
@@ -257,7 +269,8 @@ export function OrdersWorkspace({ active, csrfToken, onSessionExpired, onNewOrde
           {date && !visibleArchive && !archiveError && <p role="status">Загружаем архив…</p>}
           {visibleArchive && <ArchiveContents archive={visibleArchive} />}
         </section>
-      )}
+      ) : <ShiftReport key={section + reportSearch} initialDate={section === 'report' && reportSearch ? '' : date}
+        initialSearch={section === 'report' ? reportSearch : ''} audit={section === 'audit'} onSessionExpired={onSessionExpired} />}
     </main>
   )
 }
@@ -297,7 +310,7 @@ function OrderCard({ order, busy = false, onAction }: {
   return (
     <article className={`order-card${order.status === 'new' ? ' order-card-new' : ''}`} aria-labelledby={`order-title-${order.number}`}>
       <div className="order-card-heading">
-        <h3 id={`order-title-${order.number}`}>Заказ №{order.number}</h3>
+        <h3 id={`order-title-${order.number}`} tabIndex={-1}>Заказ №{order.number}</h3>
         <span className={`order-status order-status-${order.status}`}>{statusNames[order.status]}</span>
       </div>
       <p className="order-meta">
@@ -308,6 +321,8 @@ function OrderCard({ order, busy = false, onAction }: {
       </p>
       <p className="order-contact">{order.name} <a href={`tel:${order.phone}`}>{order.phone}</a></p>
       {order.address && <p className="order-address">{order.address}</p>}
+      {order.scheduledFor && <p>К {new Date(order.scheduledFor).toLocaleString('ru-RU', { timeZone, dateStyle: 'short', timeStyle: 'short' })} по Томску</p>}
+      {order.deliveryMessage && <p>{order.deliveryMessage}</p>}
       <ul className="order-items">
         {order.items.map((item) => (
           <li key={item.dishId}>
@@ -340,6 +355,32 @@ function OrderCard({ order, busy = false, onAction }: {
       {onAction && order.status === 'accepted' && (
         <button className="primary-action" type="button" disabled={busy} onClick={() => { void onAction(order, 'pay') }}>Отметить оплату</button>
       )}
+      {onAction && order.status === 'new' && order.fulfillment === 'delivery' && order.deliveryKopecks > 0 &&
+        <DeliveryAdjustment order={order} busy={busy} onChange={(change) => onAction(order, change)} />}
     </article>
   )
+}
+
+function DeliveryAdjustment({ order, busy, onChange }: { order: AdminOrder; busy: boolean; onChange: (change: DeliveryChange) => Promise<void> }) {
+  const [fee, setFee] = useState(decimalPrice(order.deliveryKopecks))
+  const [reason, setReason] = useState('')
+  const [consent, setConsent] = useState(false)
+  const kopecks = priceInKopecks(fee)
+  return <details className="order-adjustment">
+    <summary>Изменить доставку</summary>
+    <button className="secondary-action" type="button" disabled={busy} onClick={() => void onChange({ mode: 'waive' })}>
+      Сделать доставку бесплатной
+    </button>
+    {order.canAdjustCheckpointFee && <form className="editor-form" onSubmit={(e) => {
+      e.preventDefault()
+      if (kopecks !== undefined && kopecks >= 0 && reason.trim() && consent) {
+        void onChange({ mode: 'checkpoint', deliveryKopecks: kopecks, reason: reason.trim(), consent })
+      }
+    }}>
+      <label className="field">Согласованный тариф на КПП, ₽<input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} required /></label>
+      <label className="field">Причина изменения<input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required /></label>
+      <label className="check-field"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />Гость согласился с новой стоимостью</label>
+      <button className="primary-action" type="submit" disabled={busy || kopecks === undefined || kopecks < 0 || !reason.trim() || !consent}>Сохранить стоимость</button>
+    </form>}
+  </details>
 }

@@ -147,6 +147,16 @@ func TestRestaurantCatalogWithPostgres(t *testing.T) {
 	if beforePrice != 12500 || afterPrice != 15950 {
 		t.Fatalf("audited price changed from %d to %d, want 12500 to 15950", beforePrice, afterPrice)
 	}
+	dishData["priceKopecks"] = 15950
+	dishData["discountPriceKopecks"] = 10500
+	secondAdmin.json(http.MethodPut, dishURL, dishData, http.StatusOK)
+	requirePublicDish(t, guest, saved.ID, 10500, true)
+	delete(dishData, "discountPriceKopecks")
+	secondAdmin.json(http.MethodPut, dishURL, dishData, http.StatusOK)
+	requirePublicDish(t, guest, saved.ID, 10500, true)
+	dishData["discountPriceKopecks"] = nil
+	secondAdmin.json(http.MethodPut, dishURL, dishData, http.StatusOK)
+	requirePublicDish(t, guest, saved.ID, 15950, true)
 	if _, err := pool.Exec(ctx, "UPDATE admin_login_attempts SET attempts = 8 WHERE key LIKE 'login:%'"); err != nil {
 		t.Fatal(err)
 	}
