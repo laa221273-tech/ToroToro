@@ -537,7 +537,8 @@ test('menu edits and storefront documents reach desktop and mobile guests', asyn
           await expect(identity).toContainText(sellerName)
           await expect(identity.getByRole('link', { name: sellerEmail })).toHaveAttribute('href', `mailto:${sellerEmail}`)
         }
-        expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(guest.viewportSize()!.width)
+        const pageWidth = await guest.evaluate(() => document.documentElement.scrollWidth)
+        expect(pageWidth, `Horizontal overflow on ${path}`).toBeLessThanOrEqual(guest.viewportSize()!.width)
       }
 
       const legacy = new URL(context === desktop ? '/contacts' : '/contacts/', origin)

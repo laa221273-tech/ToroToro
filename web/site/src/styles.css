@@ -230,6 +230,10 @@ h1 {
   padding-bottom: 24px;
 }
 
+.information-page h1 {
+  overflow-wrap: anywhere;
+}
+
 .information-page address {
   margin-block: 1em;
   font-style: normal;
