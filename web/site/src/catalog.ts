@@ -26,6 +26,7 @@ export type Dish = {
   allergens: string[]
   tags: string[]
   priceKopecks: number
+  originalPriceKopecks?: number
   sortOrder: number
   published: boolean
   available: boolean

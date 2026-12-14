@@ -29,6 +29,14 @@ media() {
     compose run --rm --no-deps -T media-tools "$@"
 }
 
+run_restic() {
+    local options=()
+    if [[ -n ${BACKUP_S3_BUCKET_LOOKUP:-} ]]; then
+        options+=(-o "s3.bucket-lookup=$BACKUP_S3_BUCKET_LOOKUP")
+    fi
+    restic "${options[@]}" "$@"
+}
+
 valid_image() {
     [[ $1 =~ ^ghcr\.io/[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)+@sha256:[a-f0-9]{64}$ ]]
 }

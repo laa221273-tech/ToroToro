@@ -3,11 +3,291 @@ info:
   title: ToroToro Restaurant API
   version: 1.0.0
   description: >-
-    Versioned HTTP contract for the ToroToro restaurant service, menu catalog and guest orders.
+    Versioned HTTP contract for the ToroToro restaurant service, storefront, menu catalog and guest orders.
     JSON request bodies are limited to 128 KiB.
 servers:
   - url: /api/v1
 paths:
+  /storefront:
+    get:
+      operationId: getStorefront
+      summary: Read restaurant information and currently active partner banners
+      tags: [Storefront]
+      security: []
+      responses:
+        '200':
+          description: Public restaurant information and active banners.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/RestaurantDetails'
+                  - type: object
+                    required: [banners]
+                    properties:
+                      sellerProfile:
+                        $ref: '#/components/schemas/SellerProfile'
+                      banners:
+                        type: array
+                        items: {$ref: '#/components/schemas/PublicPartnerBanner'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /storefront/banners/{id}/impression:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    post:
+      operationId: recordPartnerBannerImpression
+      summary: Record an impression for an active partner banner
+      tags: [Storefront]
+      security: []
+      responses:
+        '204': {description: The impression was recorded.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /ts-ad:
+    get:
+      operationId: getDeveloperAdvertising
+      summary: Read the public T&S banner or an empty slot
+      tags: [Storefront]
+      security: []
+      responses:
+        '200':
+          description: The banner is null when inactive, unavailable, or unconfigured.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [banner]
+                properties:
+                  banner:
+                    oneOf:
+                      - $ref: 'ts-ad.yaml#/components/schemas/Banner'
+                      - type: 'null'
+  /storefront/banners/{id}/click:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: followPartnerBanner
+      summary: Record a click and redirect to the destination of an active partner banner
+      tags: [Storefront]
+      security: []
+      responses:
+        '302':
+          description: Redirect to the configured partner destination.
+          headers:
+            Location:
+              schema: {type: string, format: uri}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/storefront:
+    get:
+      operationId: getStorefrontContent
+      summary: Read editable restaurant information
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+      responses:
+        '200': {$ref: '#/components/responses/StorefrontContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    put:
+      operationId: updateStorefrontContent
+      summary: Replace restaurant information
+      description: Omitting the legacy contacts field or passing null preserves its stored value. An empty string unpublishes a public text.
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RestaurantDetails'
+              properties:
+                contacts: {type: [string, 'null'], maxLength: 6000}
+                consent:
+                  type: [string, 'null']
+                  deprecated: true
+                  description: Accepted from older admin clients. The archived text is preserved.
+              unevaluatedProperties: false
+      responses:
+        '200': {$ref: '#/components/responses/StorefrontContent'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/storefront/seller:
+    get:
+      operationId: getSellerProfile
+      summary: Read the confirmed restaurant seller profile
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+      responses:
+        '200': {$ref: '#/components/responses/SellerProfile'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    put:
+      operationId: updateSellerProfile
+      summary: Save the confirmed restaurant seller profile
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SellerProfile'}
+      responses:
+        '200': {$ref: '#/components/responses/SellerProfile'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/storefront/banners:
+    get:
+      operationId: listPartnerBanners
+      summary: List partner banners with their aggregated impressions and clicks
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+      responses:
+        '200':
+          description: Configured partner banners, including inactive banners.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [banners]
+                properties:
+                  banners: {type: array, items: {$ref: '#/components/schemas/PartnerBanner'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    post:
+      operationId: createPartnerBanner
+      summary: Create a partner banner
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody: {$ref: '#/components/requestBodies/PartnerBanner'}
+      responses:
+        '201': {$ref: '#/components/responses/PartnerBanner'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/storefront/banners/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    put:
+      operationId: updatePartnerBanner
+      summary: Replace the settings of a partner banner
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody: {$ref: '#/components/requestBodies/PartnerBanner'}
+      responses:
+        '200': {$ref: '#/components/responses/PartnerBanner'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    delete:
+      operationId: deletePartnerBanner
+      summary: Delete a partner banner
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '204': {description: The partner banner was deleted.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/storefront/promotions:
+    get:
+      operationId: listPromotions
+      summary: List the configured dates and prices of dish promotions
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+      responses:
+        '200':
+          description: Configured promotions, including upcoming and expired promotions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [promotions]
+                properties:
+                  promotions: {type: array, items: {$ref: '#/components/schemas/Promotion'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/storefront/promotions/{itemId}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/UUID'}
+    put:
+      operationId: setPromotion
+      summary: Set or replace a dish promotion
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PromotionInput'
+              unevaluatedProperties: false
+      responses:
+        '200':
+          description: The saved promotion.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Promotion'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    delete:
+      operationId: deletePromotion
+      summary: Remove the configured promotion from a dish
+      tags: [Storefront]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '204': {description: The promotion was removed.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
   /order-availability:
     get:
       operationId: getOrderAvailability
@@ -151,6 +431,87 @@ paths:
           $ref: '#/components/responses/OrderTransitionConflict'
         '500':
           $ref: '#/components/responses/InternalError'
+  /admin/orders/{number}/contact-retention:
+    parameters:
+      - $ref: '#/components/parameters/OrderNumber'
+    get:
+      operationId: getOrderContactRetention
+      summary: Read the contact-retention state for an order
+      tags: [Operations]
+      security:
+        - AdminSession: []
+      responses:
+        '200': {$ref: '#/components/responses/OrderContactRetention'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    put:
+      operationId: scheduleOrderContactErasure
+      summary: Register a qualifying event for a paid or declined order
+      description: An existing deadline can be moved earlier. An explicit decision to retain the data is required to clear it.
+      tags: [Operations]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {$ref: '#/components/schemas/OrderContactRetentionReason'}
+                effectiveAt:
+                  type: string
+                  format: date-time
+                  description: Time the purpose ended or the withdrawal was received. Defaults to server time when omitted.
+      responses:
+        '200': {$ref: '#/components/responses/OrderContactRetention'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '409': {$ref: '#/components/responses/OrderTransitionConflict'}
+        '413': {$ref: '#/components/responses/TooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '500': {$ref: '#/components/responses/InternalError'}
+    delete:
+      operationId: clearOrderContactErasureSchedule
+      summary: Clear a pending deadline when a lawful basis for retention remains
+      tags: [Operations]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '200': {$ref: '#/components/responses/OrderContactRetention'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '409': {$ref: '#/components/responses/OrderTransitionConflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /admin/orders/{number}/contact-retention/erase:
+    parameters:
+      - $ref: '#/components/parameters/OrderNumber'
+    post:
+      operationId: eraseOrderContacts
+      summary: Permanently erase contacts after a qualifying event is registered
+      description: Repeated requests return the original erasure time. Erasure revokes guest status access for the order.
+      tags: [Operations]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '200': {$ref: '#/components/responses/OrderContactRetention'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/OrderNotFound'}
+        '409': {$ref: '#/components/responses/OrderTransitionConflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
   /admin/orders/report:
     get:
       operationId: getShiftReport
@@ -263,7 +624,9 @@ paths:
     get:
       operationId: getPublicMenu
       summary: Read the published menu
-      description: Returns published categories and their published dishes, including dishes that are temporarily unavailable.
+      description: >-
+        Returns published categories and dishes, including temporarily unavailable dishes.
+        Prices include applicable standing discounts and scheduled promotions.
       tags: [Catalog]
       security: []
       responses:
@@ -343,8 +706,8 @@ paths:
           $ref: '#/components/responses/InvalidOrderInput'
         '409':
           description: >-
-            A version or menu conflict includes an updated quote. A pause, closure or unavailable
-            time returns field scheduledFor. Attempt-key and order-token conflicts identify the conflicting field.
+            A price or menu conflict includes an updated quote. A pause, closure or unavailable time returns field scheduledFor.
+            Attempt-key and order-token conflicts identify the conflicting field.
           content:
             application/json:
               schema:
@@ -845,6 +1208,14 @@ components:
       schema:
         $ref: '#/components/schemas/OrderRequestSecret'
   requestBodies:
+    PartnerBanner:
+      required: true
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/PartnerBannerInput'
+            unevaluatedProperties: false
     Category:
       required: true
       content:
@@ -858,6 +1229,33 @@ components:
           schema:
             $ref: '#/components/schemas/DishInput'
   responses:
+    OrderContactRetention:
+      description: Order status and the recorded contact-retention events.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OrderContactRetention'}
+    SellerProfile:
+      description: The configured seller profile or null when unset.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [profile]
+            properties:
+              profile:
+                oneOf:
+                  - $ref: '#/components/schemas/SellerProfile'
+                  - type: 'null'
+    StorefrontContent:
+      description: Editable plain text fields. Empty values are unpublished.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/StorefrontContent'}
+    PartnerBanner:
+      description: The saved partner banner including its aggregated counters.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/PartnerBanner'}
     Menu:
       description: Catalog categories and dishes.
       content:
@@ -982,6 +1380,120 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    OrderContactRetentionReason:
+      type: string
+      enum: [purpose_ended, consent_withdrawn]
+    OrderContactRetention:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, enum: [new, accepted, declined, paid]}
+        reason: {$ref: '#/components/schemas/OrderContactRetentionReason'}
+        effectiveAt: {type: string, format: date-time}
+        eraseBy:
+          type: string
+          format: date-time
+          description: The erasure deadline, 30 days after the qualifying event.
+        erasedAt: {type: string, format: date-time}
+    SellerProfile:
+      type: object
+      additionalProperties: false
+      required: [legalName, ogrnip, registeringAuthority, registeredAddress]
+      anyOf:
+        - required: [appealEmail]
+          properties:
+            appealEmail: {minLength: 1}
+        - required: [appealPostalAddress]
+          properties:
+            appealPostalAddress: {minLength: 1}
+      properties:
+        legalName: {type: string, minLength: 1, maxLength: 300}
+        ogrnip: {type: string, pattern: '^[0-9]{15}$'}
+        registeringAuthority: {type: string, minLength: 1, maxLength: 300}
+        registeredAddress: {type: string, minLength: 1, maxLength: 500}
+        appealEmail: {type: string, format: email, maxLength: 254}
+        appealPostalAddress: {type: string, maxLength: 500}
+        phone:
+          type: string
+          maxLength: 40
+          description: Restaurant contact phone.
+    RestaurantDetails:
+      type: object
+      description: Plain-text restaurant information. An empty field is unpublished.
+      required: [message, delivery, privacy, terms]
+      properties:
+        message: {type: string, maxLength: 1000}
+        delivery: {type: string, maxLength: 6000}
+        privacy: {type: string, maxLength: 16000}
+        terms: {type: string, maxLength: 16000}
+    StorefrontContent:
+      allOf:
+        - $ref: '#/components/schemas/RestaurantDetails'
+      required: [contacts]
+      properties:
+        contacts:
+          type: string
+          maxLength: 6000
+          description: Legacy contact text kept in the admin API.
+    PartnerBannerInput:
+      type: object
+      required: [title, imageUrl, linkUrl, enabled]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 150}
+        imageUrl:
+          type: string
+          maxLength: 2048
+          description: Absolute HTTP(S) URL or a same-origin path under /media/.
+        linkUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Absolute HTTP(S) URL.
+        enabled: {type: boolean}
+        startsAt:
+          type: [string, 'null']
+          format: date-time
+          description: Inclusive start. Omit or set to null for an open start.
+        endsAt:
+          type: [string, 'null']
+          format: date-time
+          description: Exclusive end. Omit or set to null for an open end.
+    PublicPartnerBanner:
+      type: object
+      required: [id, title, imageUrl, linkUrl]
+      properties:
+        id: {$ref: '#/components/schemas/UUID'}
+        title: {type: string}
+        imageUrl: {type: string}
+        linkUrl:
+          type: string
+          format: uri
+          description: Configured destination. Use the banner click endpoint to record a click before redirecting.
+    PartnerBanner:
+      allOf:
+        - $ref: '#/components/schemas/PartnerBannerInput'
+        - type: object
+          required: [id, startsAt, endsAt, impressions, clicks]
+          properties:
+            id: {$ref: '#/components/schemas/UUID'}
+            impressions: {type: integer, format: int64, minimum: 0}
+            clicks: {type: integer, format: int64, minimum: 0}
+    PromotionInput:
+      type: object
+      required: [priceKopecks, startsAt, endsAt]
+      description: The active price is the lowest of the regular price, any standing discount and the active promotion.
+      properties:
+        priceKopecks: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+        startsAt: {type: string, format: date-time, description: Inclusive start.}
+        endsAt: {type: string, format: date-time, description: Exclusive end.}
+    Promotion:
+      allOf:
+        - $ref: '#/components/schemas/PromotionInput'
+        - type: object
+          required: [itemId]
+          properties:
+            itemId: {$ref: '#/components/schemas/UUID'}
     OpeningHours:
       type: [object, 'null']
       description: A local opening interval within one day, or null for a closed day. Closing time must follow opening time.
@@ -990,6 +1502,13 @@ components:
       properties:
         open: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', example: '14:00'}
         close: {type: string, pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$', example: '23:00'}
+    SlotIntervalChange:
+      type: [object, 'null']
+      additionalProperties: false
+      required: [from, minutes]
+      properties:
+        from: {type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', example: '17:00'}
+        minutes: {type: integer, minimum: 1, maximum: 1440, example: 10}
     RestaurantScheduleInput:
       type: object
       additionalProperties: false
@@ -1013,21 +1532,30 @@ components:
         prepMinutes: {type: integer, minimum: 0, maximum: 1440, default: 0}
         intervalMinutes: {type: integer, minimum: 1, maximum: 1440}
         contactPhone: {type: string, description: A restaurant phone number in a supported local or international format.}
+        orderWindow:
+          $ref: '#/components/schemas/OpeningHours'
+          description: Local hours for submitting orders, independently of fulfillment hours. Omit to keep the current window or send null to clear it.
+        intervalChange:
+          $ref: '#/components/schemas/SlotIntervalChange'
+          description: Changes the spacing of fulfillment times starting at the specified local time. Omit to keep the rule or send null to clear it.
     RestaurantSchedule:
       allOf:
         - $ref: '#/components/schemas/RestaurantScheduleInput'
       required: [paused, preordersEnabled, preordersWhenClosed, prepMinutes]
+      properties:
+        orderWindow: {type: object}
+        intervalChange: {type: object}
     Availability:
       type: object
       required: [date, today, acceptingNow, preordersEnabled, slots, message, schedule, contactPhone]
       properties:
         date: {type: string, format: date}
         today: {type: string, format: date}
-        acceptingNow: {type: boolean}
+        acceptingNow: {type: boolean, description: Whether ASAP fulfillment is available now.}
         preordersEnabled: {type: boolean}
         slots: {type: array, items: {type: string, format: date-time}}
         message: {type: string}
-        schedule: {type: string}
+        schedule: {type: string, description: Fulfillment hours for the requested date in Asia/Tomsk.}
         contactPhone: {type: string}
     CityTariff:
       type: object
@@ -1167,19 +1695,25 @@ components:
         - $ref: '#/components/schemas/OrderSelection'
       type: object
       unevaluatedProperties: false
-      required: [quoteVersion, name, phone, consent, paymentMethod]
+      required: [quoteVersion, phone, paymentMethod]
       properties:
         quoteVersion:
           $ref: '#/components/schemas/OrderQuoteVersion'
         name:
           type: string
-          description: Customer name, 1 to 100 characters after trimming whitespace.
+          deprecated: true
+          description: Legacy field accepted for matching a prior attempt. New orders do not store a name.
         phone:
           type: string
           description: Customer phone number in a supported local or international format, normalized to E.164.
         consent:
           type: boolean
-          const: true
+          deprecated: true
+          description: Legacy field accepted for matching a prior attempt.
+        consentVersion:
+          type: string
+          deprecated: true
+          description: Legacy field accepted for matching a prior attempt.
         paymentMethod:
           $ref: '#/components/schemas/OrderPaymentMethod'
     OrderItemSnapshot:
@@ -1283,12 +1817,13 @@ components:
           $ref: '#/components/schemas/OrderFulfillment'
         name:
           type: string
+          description: The customer name for orders that previously captured it. Empty for new orders and after contact erasure.
         phone:
           type: string
-          description: Normalized customer phone number.
+          description: Normalized customer phone number. Empty after contact erasure.
         address:
           type: string
-          description: Customer address for delivery orders.
+          description: Delivery address, omitted after contact erasure.
         paymentMethod:
           $ref: '#/components/schemas/OrderPaymentMethod'
         items:
@@ -1489,9 +2024,9 @@ components:
           minimum: 0
           maximum: 9007199254740991
           description: >-
-            Optional selling price after discounts. It cannot exceed the base price. Omit it on an update
-            to retain the current discount, or send null to clear it. An active discounted price is also
-            exposed as priceKopecks in the public menu and used in order quotes.
+            Standing discount in the admin catalog. It cannot exceed the base price. Omit it on an update
+            to retain the standing discount, or send null to clear it. In the public menu this field
+            includes the effective discount, taking active promotions into account.
         sortOrder:
           $ref: '#/components/schemas/SortOrder'
         published:
@@ -1513,6 +2048,12 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/Photo'
+            originalPriceKopecks:
+              type: integer
+              format: int64
+              minimum: 0
+              maximum: 9007199254740991
+              description: Regular price before a discount. Present in the public menu when priceKopecks is an active, lower promotional price.
       unevaluatedProperties: false
     Menu:
       type: object

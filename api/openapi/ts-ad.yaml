@@ -1,0 +1,211 @@
+openapi: 3.1.0
+info:
+  title: ToroToro T&S Advertising API
+  version: 1.0.0
+  description: Управление независимым рекламным местом T&S.
+servers:
+  - url: /
+paths:
+  /api/v1/banner:
+    get:
+      operationId: publicBanner
+      summary: Получить действующий баннер или пустое место
+      security: []
+      responses:
+        '200':
+          description: Только публичные поля баннера
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [banner]
+                properties:
+                  banner:
+                    oneOf:
+                      - $ref: '#/components/schemas/Banner'
+                      - type: 'null'
+        '500':
+          description: Хранилище недоступно
+  /api/v1/admin/session:
+    post:
+      operationId: signIn
+      summary: Войти с учётной записью T&S
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login:
+                  type: string
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          description: Слишком много попыток
+    get:
+      operationId: currentSession
+      summary: Получить активную сессию
+      security:
+        - adsSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      operationId: signOut
+      summary: Завершить активную сессию
+      security:
+        - adsSession: []
+          csrfToken: []
+      responses:
+        '204':
+          description: Сессия закрыта
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/banner:
+    get:
+      operationId: adminBanner
+      summary: Получить собственный материал, включая снятый с показа
+      security:
+        - adsSession: []
+      responses:
+        '200':
+          $ref: '#/components/responses/AdminBanner'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      operationId: saveBanner
+      summary: Создать, изменить, показать или скрыть материал
+      security:
+        - adsSession: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminBanner'
+      responses:
+        '200':
+          $ref: '#/components/responses/AdminBanner'
+        '400':
+          description: Некорректный баннер
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/audit:
+    get:
+      operationId: advertisingAudit
+      summary: До 100 последних записей журнала T&S
+      security:
+        - adsSession: []
+      responses:
+        '200':
+          description: История изменений
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/AuditEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+components:
+  securitySchemes:
+    adsSession:
+      type: apiKey
+      in: cookie
+      name: __Host-torotoro-ts-ad
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  responses:
+    Session:
+      description: Действующая сессия
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [csrfToken]
+            properties:
+              csrfToken:
+                type: string
+    AdminBanner:
+      description: Текущее содержимое рекламного места
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [banner]
+            properties:
+              banner:
+                oneOf:
+                  - $ref: '#/components/schemas/AdminBanner'
+                  - type: 'null'
+    Unauthorized:
+      description: Требуется учётная запись T&S
+    Forbidden:
+      description: Срок действия запроса истёк или запрос с другого сайта
+  schemas:
+    Banner:
+      type: object
+      required: [title, imageUrl, linkUrl]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        imageUrl:
+          $ref: '#/components/schemas/HTTPSUrl'
+        linkUrl:
+          $ref: '#/components/schemas/HTTPSUrl'
+    HTTPSUrl:
+      type: string
+      format: uri
+      maxLength: 2048
+      pattern: '^https://'
+    AdminBanner:
+      allOf:
+        - $ref: '#/components/schemas/Banner'
+        - type: object
+          required: [enabled]
+          properties:
+            enabled:
+              type: boolean
+    AuditEntry:
+      type: object
+      required: [action, actor, occurredAt, previous, banner]
+      properties:
+        action:
+          type: string
+          enum: [create, update, disable]
+        actor:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        previous:
+          oneOf:
+            - $ref: '#/components/schemas/AdminBanner'
+            - type: 'null'
+        banner:
+          $ref: '#/components/schemas/AdminBanner'

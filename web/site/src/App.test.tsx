@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { App } from './App'
 import { Cart } from './Cart'
 import { DishCard } from './DishCard'
+import { StorefrontNotice, StorefrontPage } from './StorefrontContent'
+import { viewForPath } from './storefront'
 import { type Dish, type Menu, formatPrice, readCart, reconcileCart, selectDishes, setCartQuantity, writeCart } from './catalog'
 
 const categories: Menu['categories'] = [
@@ -51,8 +53,26 @@ describe('App', () => {
     expect(html).toContain('Меню ТороТоро')
     expect(html).toContain('Поиск по меню')
     expect(html).toContain('Сортировка')
+    expect(html).toMatch(/data-cart-count="true">0</)
+    expect(html).toMatch(/data-cart-total="true">0\s₽</)
     expect(html).toContain('href="#cart"')
+    expect(html).toContain('href="/delivery"')
+    expect(html).not.toContain('href="/contacts"')
+    expect(html).toContain('href="/privacy"')
+    expect(html).toContain('href="/terms"')
+    expect(html).not.toContain('href="/consent"')
     expect(html).toContain('/admin/')
+  })
+
+  it('uses the supplied logo without an announcement and treats restaurant text as plain text', () => {
+    expect(renderToStaticMarkup(<StorefrontNotice />)).toContain('/torotoro-logo.png')
+    const announcement = renderToStaticMarkup(<StorefrontNotice message={'Сегодня закрываемся раньше.\n<em>До встречи!</em>'} />)
+    expect(announcement).toContain('Сегодня закрываемся раньше.\n&lt;em&gt;До встречи!&lt;/em&gt;')
+    expect(announcement).not.toContain('/torotoro-logo.png')
+    expect(renderToStaticMarkup(<StorefrontPage page="privacy" content={{
+      message: '', delivery: '', privacy: '', terms: '', banners: [],
+    }} />)).toContain('Документ пока не опубликован.')
+    expect(viewForPath('/contacts/')).toBe('terms')
   })
 
   it('renders the photo, composition, weight and localized price on a dish card', () => {
@@ -67,6 +87,14 @@ describe('App', () => {
     expect(html).toContain('Рис, нори, лосось')
     expect(html).toContain('250 г')
     expect(html).toMatch(/349,50\s₽/)
+    expect(html).not.toContain('<del')
+  })
+
+  it('shows the crossed previous action beside the effective-price action', () => {
+    const discounted = dish('fish', 'Ролл с лососем', 29950, { originalPriceKopecks: 34950 })
+    const html = renderToStaticMarkup(<DishCard dish={discounted} category="Роллы" quantity={2} onAdd={() => {}} />)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*><del[^>]*><strong>349,50\s₽<\/strong><span>В корзину<\/span><\/del>/)
+    expect(html).toMatch(/<button[^>]*add-button-discount[^>]*>[^<]*<span[^>]*><strong>299,50\s₽<\/strong><span>Добавить · 2/)
   })
 })
 

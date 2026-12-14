@@ -3,6 +3,8 @@
 !/.env.example
 /.deploy/
 /.deploy.lock
+/.deploy-ts-ad-image
+/.deploy-ts-ad.lock
 /bin/
 /media/
 /node_modules/

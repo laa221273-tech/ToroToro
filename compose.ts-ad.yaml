@@ -1,0 +1,57 @@
+name: torotoro-ts-ad
+
+x-ts-ad: &ts-ad
+  image: ${TS_AD_IMAGE:-torotoro-ts-ad:local}
+  build:
+    context: .
+    dockerfile: Dockerfile.ts-ad
+  environment:
+    TS_AD_DATABASE_URL: postgres://ts_ad:${TS_AD_POSTGRES_PASSWORD:?Set a unique TS_AD_POSTGRES_PASSWORD}@postgres:5432/ts_ad?sslmode=disable
+  networks: [database]
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ts_ad
+      POSTGRES_USER: ts_ad
+      POSTGRES_PASSWORD: ${TS_AD_POSTGRES_PASSWORD:?Set a unique TS_AD_POSTGRES_PASSWORD}
+    networks: [database]
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ts_ad", "-d", "ts_ad"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *ts-ad
+    command: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ads:
+    <<: *ts-ad
+    networks: [database, frontend]
+    ports:
+      - "127.0.0.1:${TS_AD_PORT:-8082}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "-T", "3", "http://127.0.0.1:8080/api/v1/health/ready"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+networks:
+  database:
+    internal: true
+  frontend:
+
+volumes:
+  database:

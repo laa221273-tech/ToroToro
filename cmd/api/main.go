@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -34,12 +35,17 @@ func run() error {
 	}
 	defer pool.Close()
 	workerCtx, cancelWorker := context.WithCancel(ctx)
-	workerDone := make(chan struct{})
-	go func() {
-		defer close(workerDone)
+	var workers sync.WaitGroup
+	workers.Go(func() {
 		app.RunOrderNotifications(workerCtx, pool, cfg)
+	})
+	workers.Go(func() {
+		app.RunOrderContactRetention(workerCtx, pool)
+	})
+	defer func() {
+		cancelWorker()
+		workers.Wait()
 	}()
-	defer func() { cancelWorker(); <-workerDone }()
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,

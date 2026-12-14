@@ -24,4 +24,8 @@ func (api orderAPI) register(mux *http.ServeMux, catalog catalogAPI) {
 	mux.HandleFunc("GET /api/v1/admin/orders/archive", catalog.protected(false, api.archive))
 	mux.HandleFunc("POST /api/v1/admin/orders/{number}/decision", catalog.protected(true, api.decision))
 	mux.HandleFunc("POST /api/v1/admin/orders/{number}/payment", catalog.protected(true, api.payment))
+	mux.HandleFunc("GET /api/v1/admin/orders/{number}/contact-retention", catalog.protected(false, api.getContactRetention))
+	mux.HandleFunc("PUT /api/v1/admin/orders/{number}/contact-retention", catalog.protected(true, api.changeContactRetention))
+	mux.HandleFunc("DELETE /api/v1/admin/orders/{number}/contact-retention", catalog.protected(true, api.changeContactRetention))
+	mux.HandleFunc("POST /api/v1/admin/orders/{number}/contact-retention/erase", catalog.protected(true, api.changeContactRetention))
 }

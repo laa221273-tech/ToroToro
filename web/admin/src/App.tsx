@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { adminApi, AdminApiError, errorMessage, type AdminSession } from './api'
+import { adminApi, AdminApiError, errorMessage, type AdminSession, type SellerProfile } from './api'
 import { MenuWorkspace } from './MenuWorkspace'
 import { OrdersWorkspace } from './OrdersWorkspace'
+import { SellerProfileWorkspace } from './SellerProfileWorkspace'
 import { ShiftSettings } from './ShiftSettings'
+import { StorefrontWorkspace } from './StorefrontWorkspace'
 
 type AppProps = { path?: string }
 
@@ -25,8 +27,11 @@ export function App({ path }: AppProps) {
     const number = Number(new URLSearchParams(window.location.search).get('order'))
     return Number.isSafeInteger(number) && number > 0 ? number : undefined
   })
-  const [workspace, setWorkspace] = useState<'menu' | 'orders' | 'settings'>(linkedOrder ? 'orders' : 'menu')
+  const [workspace, setWorkspace] = useState<'menu' | 'orders' | 'settings' | 'storefront' | 'seller'>(linkedOrder ? 'orders' : 'menu')
   const [newOrderCount, setNewOrderCount] = useState(0)
+  const [sellerProfile, setSellerProfile] = useState<SellerProfile | null>()
+  const [sellerProfileError, setSellerProfileError] = useState<string>()
+  const [sellerProfileRetry, setSellerProfileRetry] = useState(0)
 
   useEffect(() => {
     if (!checkExistingSession) return
@@ -55,6 +60,21 @@ export function App({ path }: AppProps) {
     setNewOrderCount(0)
     showPath('/admin/sign-in')
   }, [])
+
+  useEffect(() => {
+    setSellerProfile(undefined)
+    setSellerProfileError(undefined)
+    if (!session) return
+    const request = new AbortController()
+    adminApi.sellerProfile(request.signal).then(({ profile }) => {
+      if (!request.signal.aborted) setSellerProfile(profile)
+    }).catch((error: unknown) => {
+      if (request.signal.aborted) return
+      if (error instanceof AdminApiError && error.status === 401) returnToSignIn()
+      else setSellerProfileError(errorMessage(error))
+    })
+    return () => request.abort()
+  }, [session, returnToSignIn, sellerProfileRetry])
 
   async function signOut() {
     if (!session) return
@@ -93,9 +113,21 @@ export function App({ path }: AppProps) {
             </button>
             <button type="button" className="secondary-action" aria-pressed={workspace === 'settings'}
               onClick={() => setWorkspace('settings')}>Настройки смены</button>
+            <button type="button" className="secondary-action" aria-pressed={workspace === 'storefront'}
+              onClick={() => setWorkspace('storefront')}>Витрина</button>
+            <button type="button" className="secondary-action" aria-pressed={workspace === 'seller'}
+              onClick={() => setWorkspace('seller')}>Реквизиты</button>
           </nav>
+          {sellerProfile === null && workspace !== 'seller' && <div className="notice workspace-notice">
+            <p role="status">Заполните реквизиты продавца для контактов и правовых документов витрины.</p>
+            <button type="button" className="secondary-action" onClick={() => setWorkspace('seller')}>Заполнить реквизиты</button>
+          </div>}
           {workspace === 'menu' && <MenuWorkspace csrfToken={session.csrfToken} onSessionExpired={returnToSignIn} />}
           {workspace === 'settings' && <ShiftSettings csrfToken={session.csrfToken} onSessionExpired={returnToSignIn} />}
+          {workspace === 'storefront' && <StorefrontWorkspace csrfToken={session.csrfToken} onSessionExpired={returnToSignIn} />}
+          {workspace === 'seller' && <SellerProfileWorkspace profile={sellerProfile} loadError={sellerProfileError}
+            onRetry={() => setSellerProfileRetry((value) => value + 1)} csrfToken={session.csrfToken}
+            onSaved={setSellerProfile} onSessionExpired={returnToSignIn} />}
           <OrdersWorkspace
             linkedOrder={linkedOrder}
             csrfToken={session.csrfToken}

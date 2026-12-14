@@ -13,6 +13,7 @@ import {
 } from './orders'
 import { FulfillmentFields, OrderTotals } from './FulfillmentFields'
 import type { OrderPlanning } from './useOrderPlanning'
+import { pages } from './storefront'
 
 type Props = {
   plan: OrderPlanning
@@ -24,9 +25,7 @@ type Props = {
 export function Checkout({ plan, menu, onBack, onCompleted }: Props) {
   const [attempt, setAttempt] = useState(readOrderAttempt)
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(attempt?.input.paymentMethod ?? 'card')
-  const [name, setName] = useState(attempt?.input.name ?? '')
   const [phone, setPhone] = useState(attempt?.input.phone ?? '')
-  const [consent, setConsent] = useState(attempt?.input.consent ?? false)
   const { quote } = plan
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ message: string; field?: string } | null>(null)
@@ -80,9 +79,7 @@ export function Checkout({ plan, menu, onBack, onCompleted }: Props) {
       ...plan.selection,
       quoteVersion: quote.version,
       paymentMethod,
-      name: name.trim(),
       phone: phone.trim(),
-      consent,
     }
     void sendAttempt(makeOrderAttempt(input))
   }
@@ -105,6 +102,7 @@ export function Checkout({ plan, menu, onBack, onCompleted }: Props) {
   }
 
   const unavailable = quote?.unavailableDishIds ?? []
+  const phoneError = problem?.field === 'phone' ? problem.message : undefined
 
   return (
     <section className="order-panel" aria-labelledby="checkout-title">
@@ -113,19 +111,17 @@ export function Checkout({ plan, menu, onBack, onCompleted }: Props) {
       <form className="order-form" onSubmit={confirm}>
         <fieldset disabled={busy}>
           <FulfillmentFields plan={plan} />
-          <div className="order-contacts">
-            <div className="catalog-field">
-              <label htmlFor="order-name">Имя</label>
-              <input id="order-name" autoComplete="name" value={name} maxLength={100} required
-                aria-invalid={problem?.field === 'name' || undefined}
-                onChange={(event) => setName(event.currentTarget.value)} />
-            </div>
-            <div className="catalog-field">
-              <label htmlFor="order-phone">Телефон</label>
-              <input id="order-phone" type="tel" autoComplete="tel" placeholder="+7 900 000-00-00"
-                value={phone} required aria-invalid={problem?.field === 'phone' || undefined}
-                onChange={(event) => setPhone(event.currentTarget.value)} />
-            </div>
+          <div className="catalog-field">
+            <label htmlFor="order-phone">Телефон</label>
+            <input id="order-phone" type="tel" autoComplete="tel" placeholder="+7 900 000-00-00"
+              value={phone} required aria-invalid={phoneError ? true : undefined}
+              aria-describedby={phoneError ? 'order-phone-error' : undefined}
+              onInvalid={() => setProblem({ field: 'phone', message: 'Укажите номер телефона.' })}
+              onChange={(event) => {
+                setPhone(event.currentTarget.value)
+                if (phoneError) setProblem(null)
+              }} />
+            {phoneError && <p className="field-problem" id="order-phone-error" role="alert">{phoneError}</p>}
           </div>
           <div className="catalog-field">
             <label htmlFor="order-payment">Оплата при получении</label>
@@ -135,14 +131,13 @@ export function Checkout({ plan, menu, onBack, onCompleted }: Props) {
               <option value="cash">Наличными</option>
             </select>
           </div>
-          <label className="order-consent">
-            <input type="checkbox" checked={consent} required
-              onChange={(event) => setConsent(event.currentTarget.checked)} />
-            <span>Соглашаюсь на обработку контактных данных для выполнения заказа</span>
-          </label>
+          <nav className="legal-nav" aria-label="Документы заказа">
+            <a href={pages.privacy.path} target="_blank" rel="noopener">Политика конфиденциальности</a>
+            <a href={pages.terms.path} target="_blank" rel="noopener">Условия заказа</a>
+          </nav>
         </fieldset>
 
-        {problem && <p className="cart-warning" role="alert">{problem.message}</p>}
+        {problem && !phoneError && <p className="cart-warning" role="alert">{problem.message}</p>}
         {quote && (
           <section aria-label="Расчёт заказа" className="order-quote">
             <h2>Проверьте заказ</h2>

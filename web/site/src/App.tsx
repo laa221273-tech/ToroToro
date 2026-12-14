@@ -3,12 +3,16 @@ import { Cart } from './Cart'
 import { Checkout } from './Checkout'
 import { DishCard } from './DishCard'
 import { OrderStatusView } from './OrderStatus'
+import { StorefrontBanners, StorefrontNotice, StorefrontPage } from './StorefrontContent'
+import { pages, pathForView, pickupAddress, useStorefrontContent, viewForPath, type View } from './storefront'
 import {
   type CartItem,
   type MenuSort,
+  formatPrice,
   menuSorts,
   publishedCategories,
   readCart,
+  reconcileCart,
   selectDishes,
   setCartQuantity,
   writeCart,
@@ -25,19 +29,52 @@ function localStorageForCart() {
   }
 }
 
+function initialView(): View {
+  if (typeof window === 'undefined') return 'menu'
+  const view = viewForPath(window.location.pathname)
+  return view === 'menu' && readOrderAttempt() ? 'checkout' : view
+}
+
 export function App() {
-  const { menu, state, refreshMenu } = useMenu()
+  const [view, setView] = useState(initialView)
+  const isShopping = view === 'menu' || view === 'checkout'
+  const isPublic = view !== 'checkout' && view !== 'order'
+  const [cart, setCart] = useState(() => readCart(localStorageForCart()))
+  const { menu, state, refreshMenu } = useMenu(isShopping || (isPublic && cart.length > 0))
+  const content = useStorefrontContent(isPublic)
   const [search, setSearch] = useState('')
   const [category, selectCategory] = useState('')
   const [sort, setSort] = useState<MenuSort>('menu')
-  const [cart, setCart] = useState(() => readCart(localStorageForCart()))
-  const [view, setView] = useState<'menu' | 'checkout' | 'order'>(() => readOrderAttempt() ? 'checkout' : 'menu')
   const [savedOrder, setSavedOrder] = useState(readSavedOrder)
-  const plan = useOrderPlanning(cart, menu, view !== 'order')
+  const plan = useOrderPlanning(cart, menu, isShopping)
 
   useEffect(() => {
     writeCart(localStorageForCart(), cart)
   }, [cart])
+
+  useEffect(() => {
+    if (viewForPath(window.location.pathname) === 'menu' && readOrderAttempt()) {
+      window.history.replaceState(null, '', '/checkout')
+    }
+    const showHistoryPage = () => setView(viewForPath(window.location.pathname))
+    window.addEventListener('popstate', showHistoryPage)
+    return () => window.removeEventListener('popstate', showHistoryPage)
+  }, [])
+
+  useEffect(() => {
+    const title = view === 'checkout' ? 'Оформление заказа' : view === 'order' ? 'Ваш заказ' : pages[view].title
+    document.title = `ТороТоро — ${title}`
+  }, [view])
+
+  function navigate(next: View, replace = false) {
+    const path = pathForView(next)
+    if (window.location.pathname !== path) {
+      if (replace) window.history.replaceState(null, '', path)
+      else window.history.pushState(null, '', path)
+    }
+    setView(next)
+    window.scrollTo(0, 0)
+  }
 
   function changeQuantity(dishId: string, delta: number) {
     setCart((items) => {
@@ -51,7 +88,7 @@ export function App() {
   }
 
   function returnToCart() {
-    setView('menu')
+    navigate('menu')
     void refreshMenu()
     requestAnimationFrame(() => document.getElementById('cart')?.focus())
   }
@@ -63,10 +100,12 @@ export function App() {
       quantity: item.quantity - (purchased.get(item.dishId) ?? 0),
     })).filter(({ quantity }) => quantity > 0))
     setSavedOrder(saved)
-    setView('order')
+    navigate('order', true)
   }
 
   const cartCount = cart.reduce((total, item) => total + BigInt(item.quantity), 0n)
+  const cartSubtotal = menu || cart.length === 0
+    ? reconcileCart(cart, menu).reduce((total, item) => total + item.amount, 0n) : null
   const categories = menu ? publishedCategories(menu) : []
   const activeCategory = categories.some((item) => item.id === category) ? category : ''
   const dishes = menu ? selectDishes(menu, search, activeCategory, sort) : []
@@ -75,38 +114,54 @@ export function App() {
 
   return (
     <div className="page-shell">
+      <a className="skip-link" href="#main-content">Перейти к содержанию</a>
       <header className="topbar">
         <div className="topbar-content">
           <a className="brand" href="/" aria-label="ТороТоро — главная">
             Торо<span>Торо</span>
           </a>
-          {view === 'menu' && (
+          <nav className="public-nav" aria-label="Разделы сайта">
+            {(['menu', 'delivery'] as const).map((page) => (
+              <a href={pages[page].path} key={page} aria-current={view === page ? 'page' : undefined}>{pages[page].title}</a>
+            ))}
+          </nav>
+          {isPublic && (
             <div className="storefront-actions">
-              {savedOrder && (
-                <button className="secondary-button" type="button" onClick={() => setView('order')}>
+              {savedOrder && view === 'menu' && (
+                <button className="secondary-button saved-order-link" type="button" onClick={() => navigate('order')}>
                   Заказ №{savedOrder.order.number}
                 </button>
               )}
-              <a className="cart-link" href="#cart" onClick={refreshMenu}>
-                Корзина <span aria-live="polite">{cartCount.toString()}</span>
+              <a className="cart-link" href={view === 'menu' ? '#cart' : '/#cart'}
+                onClick={view === 'menu' ? refreshMenu : undefined}>
+                Корзина <span className="cart-link-summary" aria-live="polite">
+                  <span className="cart-link-count" data-cart-count>{cartCount.toString()}</span>{' '}
+                  <span className="cart-link-total" data-cart-total>{cartSubtotal === null ? '—' : formatPrice(cartSubtotal)}</span>
+                </span>
               </a>
             </div>
           )}
         </div>
       </header>
 
-      <main className="page-content">
+      <main className="page-content" id="main-content" tabIndex={-1}>
         {view === 'checkout' && (
           <Checkout plan={plan} menu={menu} onBack={returnToCart} onCompleted={showOrder} />
         )}
-        {view === 'order' && savedOrder && (
-          <OrderStatusView saved={savedOrder} onBack={() => setView('menu')} />
+        {view === 'order' && (
+          savedOrder ? <OrderStatusView saved={savedOrder} onBack={() => navigate('menu')} /> :
+            <section className="order-panel"><h1>Ваш заказ</h1><p>На этом устройстве нет сохранённого заказа.</p>
+              <a href="/">Вернуться в меню</a></section>
         )}
+        {isPublic && view !== 'menu' && <StorefrontPage page={view} content={content} />}
         {view === 'menu' && <>
         <section className="page-heading" aria-labelledby="page-title">
           <h1 id="page-title">Меню ТороТоро</h1>
-          <p>Северск · Коммунистический проспект, 49Б</p>
+          <p>{pickupAddress}</p>
         </section>
+
+        <StorefrontNotice message={content?.message} />
+        <StorefrontBanners partners={content?.banners} />
 
         <div className="storefront">
           <section aria-label="Каталог блюд" className="catalog">
@@ -187,7 +242,7 @@ export function App() {
             cart={cart}
             onQuantityChange={changeQuantity}
             onRemove={removeDish}
-            onCheckout={() => setView('checkout')}
+            onCheckout={() => navigate('checkout')}
           />
         </div>
         </>}
@@ -195,6 +250,11 @@ export function App() {
 
       <footer>
         <span>© ТороТоро</span>
+        <nav className="legal-nav" aria-label="Правовые документы">
+          {(['privacy', 'terms'] as const).map((page) => (
+            <a href={pages[page].path} key={page} aria-current={view === page ? 'page' : undefined}>{pages[page].title}</a>
+          ))}
+        </nav>
         <a href="/admin/">Вход для команды</a>
       </footer>
     </div>
