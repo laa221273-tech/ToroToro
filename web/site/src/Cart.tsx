@@ -2,6 +2,14 @@ import { type CartItem, type Menu, formatPrice, reconcileCart } from './catalog'
 import { FulfillmentFields, OrderTotals } from './FulfillmentFields'
 import type { OrderPlanning } from './useOrderPlanning'
 
+export function BasketIcon() {
+  return <svg className="basket-icon" width="26" height="26" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m6 10 4-7m8 7-4-7M2 10h20l-2.6 9.5A2 2 0 0 1 17.5 21h-11a2 2 0 0 1-1.9-1.5L2 10Z" />
+    <path d="m8 14 .5 3.5M12 14v3.5m4-3.5-.5 3.5" />
+  </svg>
+}
+
 export function Cart({ menu, cart, plan, onQuantityChange, onRemove, onCheckout }: {
   plan?: OrderPlanning
   menu: Menu | null
@@ -17,7 +25,7 @@ export function Cart({ menu, cart, plan, onQuantityChange, onRemove, onCheckout 
 
   return (
     <aside className="cart" id="cart" aria-labelledby="cart-title" tabIndex={-1}>
-      <h2 id="cart-title">Корзина</h2>
+      <h2 id="cart-title">Корзина <BasketIcon /></h2>
       {items.length === 0 && <p className="cart-note">Пока пусто.</p>}
       {hasUnavailable && (
         <p className="cart-warning" role="status">Некоторые блюда недоступны. Удалите их из корзины.</p>

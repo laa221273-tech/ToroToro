@@ -4,7 +4,7 @@ import { App } from './App'
 import { Cart } from './Cart'
 import { DishCard } from './DishCard'
 import { StorefrontNotice, StorefrontPage } from './StorefrontContent'
-import { viewForPath } from './storefront'
+import { pickupAddress, viewForPath, type StorefrontContent } from './storefront'
 import { type Dish, type Menu, formatPrice, readCart, reconcileCart, selectDishes, setCartQuantity, writeCart } from './catalog'
 
 const categories: Menu['categories'] = [
@@ -48,11 +48,14 @@ const menu: Menu = {
 }
 
 describe('App', () => {
-  it('renders accessible storefront controls and preserves the admin entry link', () => {
+  it('shows the menu artwork and public controls without exposing the team entry link', () => {
     const html = renderToStaticMarkup(<App />)
-    expect(html).toContain('Меню ТороТоро')
+    expect(html).toMatch(/Меню ТороТоро<\/h1>.*<img[^>]+src="\/torotoro-menu.jpeg"/)
     expect(html).toContain('Поиск по меню')
     expect(html).toContain('Сортировка')
+    expect(html).toMatch(/class="cart-link" href="#cart"><svg[^>]*aria-hidden="true"/)
+    expect(html).toContain('<span class="visually-hidden">Корзина</span>')
+    expect(html).toContain('<h2 id="cart-title">Корзина <svg class="basket-icon"')
     expect(html).toMatch(/data-cart-count="true">0</)
     expect(html).toMatch(/data-cart-total="true">0\s₽</)
     expect(html).toContain('href="#cart"')
@@ -61,7 +64,9 @@ describe('App', () => {
     expect(html).toContain('href="/privacy"')
     expect(html).toContain('href="/terms"')
     expect(html).not.toContain('href="/consent"')
-    expect(html).toContain('/admin/')
+    expect(html).not.toContain('/admin/')
+    expect(html).not.toContain('Вход для команды')
+    expect(html).not.toContain('<iframe')
   })
 
   it('uses the supplied logo without an announcement and treats restaurant text as plain text', () => {
@@ -69,9 +74,6 @@ describe('App', () => {
     const announcement = renderToStaticMarkup(<StorefrontNotice message={'Сегодня закрываемся раньше.\n<em>До встречи!</em>'} />)
     expect(announcement).toContain('Сегодня закрываемся раньше.\n&lt;em&gt;До встречи!&lt;/em&gt;')
     expect(announcement).not.toContain('/torotoro-logo.png')
-    expect(renderToStaticMarkup(<StorefrontPage page="privacy" content={{
-      message: '', delivery: '', privacy: '', terms: '', banners: [],
-    }} />)).toContain('Документ пока не опубликован.')
     expect(viewForPath('/contacts/')).toBe('terms')
   })
 
@@ -95,6 +97,61 @@ describe('App', () => {
     const html = renderToStaticMarkup(<DishCard dish={discounted} category="Роллы" quantity={2} onAdd={() => {}} />)
     expect(html).toMatch(/<button[^>]*disabled[^>]*><del[^>]*><strong>349,50\s₽<\/strong><span>В корзину<\/span><\/del>/)
     expect(html).toMatch(/<button[^>]*add-button-discount[^>]*>[^<]*<span[^>]*><strong>299,50\s₽<\/strong><span>Добавить · 2/)
+  })
+})
+
+describe('Storefront documents and delivery', () => {
+  const content: StorefrontContent = {
+    message: '', delivery: '', privacy: '', terms: '', banners: [],
+    sellerProfile: {
+      legalName: 'ИП Тестовый', ogrnip: '123456789012345', registeredAddress: 'Северск',
+      registeringAuthority: 'ИФНС', appealEmail: 'contact@example.org',
+    },
+  }
+
+  it.each(['', '  \n '])('only uses defaults for empty documents (%j)', (blank) => {
+    const empty = { ...content, terms: blank, privacy: blank }
+    const privacy = renderToStaticMarkup(<StorefrontPage page="privacy" content={empty} />)
+    expect(privacy).toContain('Оператор персональных данных')
+    expect(privacy).toContain('mailto:contact@example.org')
+    for (const fragment of ['Номер телефона', 'адрес', '152-ФЗ', 'Кто имеет доступ', '30 дней',
+      'Что хранится в браузере', 'Яндекс Карты', 'Ваши права и обращения', 'Роскомнадзор']) {
+      expect(privacy).toContain(fragment)
+    }
+    const terms = renderToStaticMarkup(<StorefrontPage page="terms" content={empty} />)
+    expect(terms).toContain('Реквизиты продавца')
+    expect(terms).toContain('ИП Тестовый')
+    expect(terms).toContain('<img class="terms-logo" src="/torotoro-logo.png"')
+    expect(terms).not.toContain('privacy-policy')
+  })
+
+  it.each(['terms', 'privacy'] as const)('prioritizes published %s and keeps errors distinct from empty documents', (page) => {
+    const custom = { ...content, [page]: 'Наш текст <b>документа</b>' }
+    const published = renderToStaticMarkup(<StorefrontPage page={page} content={custom} />)
+    expect(published).toContain('Наш текст &lt;b&gt;документа&lt;/b&gt;')
+    expect(published).toContain('ИП Тестовый')
+    const error = renderToStaticMarkup(<StorefrontPage page={page} content={null} />)
+    const loading = renderToStaticMarkup(<StorefrontPage page={page} />)
+    expect(error).toContain('Сведения временно недоступны.')
+    expect(loading).toContain('Загружаем сведения…')
+    for (const html of [published, error, loading]) {
+      expect(html).not.toContain('privacy-policy')
+      expect(html).not.toContain('torotoro-logo.png')
+      expect(html).not.toContain('<iframe')
+    }
+  })
+
+  it('keeps the pickup address and an independent map link even without delivery information', () => {
+    for (const data of [{ ...content, delivery: 'Сегодня доставляем до 20 часов.' }, content, null]) {
+      const html = renderToStaticMarkup(<StorefrontPage page="delivery" content={data} />)
+      if (data?.delivery) expect(html).toContain(data.delivery)
+      expect(html).toContain(`<address>${pickupAddress}</address>`)
+      const query = 'll=84.875155,56.60316&amp;z=17&amp;pt=84.875155,56.60316,pm2rdm'
+      expect(html).toContain(`src="https://yandex.ru/map-widget/v1/?${query}"`)
+      expect(html).toMatch(/<iframe[^>]+title="Самовывоз[^>]+referrerPolicy="no-referrer"/i)
+      expect(html).toContain(`</iframe><a href="https://yandex.ru/maps/?${query}" target="_blank" rel="noopener noreferrer"`)
+      expect(html).not.toContain('ИП Тестовый')
+    }
   })
 })
 

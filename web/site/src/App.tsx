@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Cart } from './Cart'
+import { BasketIcon, Cart } from './Cart'
 import { Checkout } from './Checkout'
 import { DishCard } from './DishCard'
 import { OrderStatusView } from './OrderStatus'
@@ -134,7 +134,9 @@ export function App() {
               )}
               <a className="cart-link" href={view === 'menu' ? '#cart' : '/#cart'}
                 onClick={view === 'menu' ? refreshMenu : undefined}>
-                Корзина <span className="cart-link-summary" aria-live="polite">
+                <BasketIcon />
+                <span className="visually-hidden">Корзина</span>
+                <span className="cart-link-summary" aria-live="polite">
                   <span className="cart-link-count" data-cart-count>{cartCount.toString()}</span>{' '}
                   <span className="cart-link-total" data-cart-total>{cartSubtotal === null ? '—' : formatPrice(cartSubtotal)}</span>
                 </span>
@@ -156,8 +158,11 @@ export function App() {
         {isPublic && view !== 'menu' && <StorefrontPage page={view} content={content} />}
         {view === 'menu' && <>
         <section className="page-heading" aria-labelledby="page-title">
-          <h1 id="page-title">Меню ТороТоро</h1>
-          <p>{pickupAddress}</p>
+          <div>
+            <h1 id="page-title">Меню ТороТоро</h1>
+            <p>{pickupAddress}</p>
+          </div>
+          <img className="menu-logo" src="/torotoro-menu.jpeg" alt="" width="864" height="1152" />
         </section>
 
         <StorefrontNotice message={content?.message} />
@@ -255,7 +260,6 @@ export function App() {
             <a href={pages[page].path} key={page} aria-current={view === page ? 'page' : undefined}>{pages[page].title}</a>
           ))}
         </nav>
-        <a href="/admin/">Вход для команды</a>
       </footer>
     </div>
   )

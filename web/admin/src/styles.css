@@ -26,13 +26,17 @@ body {
 
 .admin-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
   width: min(1220px, 100%);
-  margin: 0 auto 48px;
+  margin: 0 auto 24px;
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
   color: #29241f;
   font-size: 1.4rem;
   font-weight: 900;
@@ -42,6 +46,12 @@ body {
 
 .brand span {
   color: #e66545;
+}
+
+.brand img {
+  width: 40px;
+  height: auto;
+  margin-left: 10px;
 }
 
 .back-link {
@@ -335,6 +345,25 @@ button:disabled {
   margin-bottom: 24px;
 }
 
+.menu-title {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.menu-heading {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 22px);
+}
+
+.menu-heading img {
+  width: clamp(60px, 7vw, 78px);
+  height: auto;
+  flex-shrink: 0;
+  border-radius: 12px;
+}
+
 .section-switch {
   display: flex;
   gap: 4px;
@@ -489,6 +518,22 @@ h3 {
 
 .editor-form > button {
   justify-self: start;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.delete-action {
+  color: #9c2c22;
+  border-color: #e2bdb5;
+}
+
+.delete-action:hover:not(:disabled) {
+  background: #fff1ed;
 }
 
 .shift-fieldset {
@@ -663,7 +708,7 @@ input[type='checkbox'] {
   }
 
   .admin-header {
-    margin-bottom: 36px;
+    margin-bottom: 20px;
   }
 
   .panel {

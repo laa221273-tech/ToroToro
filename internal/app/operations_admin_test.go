@@ -42,7 +42,7 @@ func newOperationsFixture(t *testing.T) operationsFixture {
 	if _, err := pool.Exec(ctx, "INSERT INTO admin_accounts (username,password_hash) VALUES ('owner',$1)", hash); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewTLSServer(NewHandler(config.Config{}, pool))
+	server := httptest.NewTLSServer(NewHandler(config.Config{MediaDir: t.TempDir()}, pool))
 	t.Cleanup(server.Close)
 	guest := catalogTestClient{t: t, baseURL: server.URL, client: server.Client()}
 	admin, _ := signInForCatalogTest(t, guest, password)

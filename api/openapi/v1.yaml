@@ -886,6 +886,36 @@ paths:
           $ref: '#/components/responses/UnsupportedMedia'
         '500':
           $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteMenuCategory
+      summary: Delete an empty menu category
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '204':
+          description: The category was deleted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The category still contains at least one dish, including unpublished dishes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message]
+                properties:
+                  code: {type: string, enum: [category_not_empty]}
+                  message: {type: string}
+        '500':
+          $ref: '#/components/responses/InternalError'
   /admin/dishes:
     post:
       operationId: createMenuDish
@@ -938,6 +968,26 @@ paths:
           $ref: '#/components/responses/TooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMedia'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteMenuDish
+      summary: Delete a dish and its photos while preserving existing order snapshots
+      tags: [Catalog Administration]
+      security:
+        - AdminSession: []
+          CSRFToken: []
+      responses:
+        '204':
+          description: The dish was deleted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
   /admin/dishes/availability:
@@ -1615,7 +1665,9 @@ components:
             type: object
             required: [action, actor, at, detail]
             properties:
-              action: {type: string}
+              action:
+                type: string
+                description: Manual menu deletions use dish_delete or category_delete. For these events, detail contains the deleted entry's name.
               actor: {type: string}
               at: {type: string, format: date-time}
               orderNumber: {$ref: '#/components/schemas/OrderNumber'}

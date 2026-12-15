@@ -50,12 +50,22 @@ type SharedEditorProps = {
   csrfToken: string
   busy: boolean
   runAction: RunMenuAction
+  onRemoved: (id: string) => void
 }
 
 export function CategoryEditor({
-  category, csrfToken, busy, runAction, onSaved,
+  category, csrfToken, busy, runAction, onSaved, onRemoved,
 }: SharedEditorProps & { category?: Category; onSaved: (category: Category) => void }) {
   const [problem, setProblem] = useState<Problem>()
+
+  function remove() {
+    if (!category || !window.confirm(`Удалить категорию «${category.name}»? Это действие нельзя отменить.`)) return
+    setProblem(undefined)
+    runAction(async () => {
+      await adminApi.removeCategory(category.id, csrfToken)
+      onRemoved(category.id)
+    }, (error) => setProblem(problemFrom(error)), 'Категория удалена.')
+  }
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -84,14 +94,19 @@ export function CategoryEditor({
         </label>
         <label className="check-field"><input name="published" type="checkbox" defaultChecked={category?.published} /> Опубликовать категорию</label>
         {problem && <p id="category-error" className="notice" role="alert">{problem.message}</p>}
-        <button type="submit" className="primary-action" disabled={busy}>Сохранить категорию</button>
+        <div className="editor-actions">
+          <button type="submit" className="primary-action" disabled={busy}>Сохранить категорию</button>
+          {category && <button type="button" className="secondary-action delete-action" disabled={busy} onClick={remove}>
+            Удалить категорию
+          </button>}
+        </div>
       </form>
     </section>
   )
 }
 
 export function DishEditor({
-  dish, categories, csrfToken, busy, runAction, onSaved,
+  dish, categories, csrfToken, busy, runAction, onSaved, onRemoved,
 }: SharedEditorProps & { dish?: Dish; categories: Category[]; onSaved: (dish: Dish) => void }) {
   const [problem, setProblem] = useState<Problem>()
   const [photoProblem, setPhotoProblem] = useState<Problem>()
@@ -154,6 +169,15 @@ export function DishEditor({
         available: fields.has('available'),
       }, csrfToken))
     }, (error) => setProblem(problemFrom(error)), 'Блюдо сохранено.')
+  }
+
+  function remove() {
+    if (!dish || !window.confirm(`Удалить блюдо «${dish.name}» и его фотографии? Это действие нельзя отменить.`)) return
+    setProblem(undefined)
+    runAction(async () => {
+      await adminApi.removeDish(dish.id, csrfToken)
+      onRemoved(dish.id)
+    }, (error) => setProblem(problemFrom(error)), 'Блюдо удалено.')
   }
 
   function uploadPhoto(event: FormEvent<HTMLFormElement>) {
@@ -251,7 +275,12 @@ export function DishEditor({
           </label>
         </div>
         {problem && <p id="dish-error" className="notice" role="alert">{problem.message}</p>}
-        <button type="submit" className="primary-action" disabled={busy}>Сохранить блюдо</button>
+        <div className="editor-actions">
+          <button type="submit" className="primary-action" disabled={busy}>Сохранить блюдо</button>
+          {dish && <button type="button" className="secondary-action delete-action" disabled={busy} onClick={remove}>
+            Удалить блюдо
+          </button>}
+        </div>
       </form>
 
       <section className="editor-section" aria-label="Фотографии блюда">

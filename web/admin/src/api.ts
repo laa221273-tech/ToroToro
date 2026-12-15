@@ -258,12 +258,16 @@ export const adminApi = {
       { method: id ? 'PUT' : 'POST', body: JSON.stringify(fields) },
       csrfToken,
     ),
+  removeCategory: (id: string, csrfToken: string) =>
+    request<void>(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' }, csrfToken),
   saveDish: (id: string | undefined, fields: DishFields, csrfToken: string) =>
     request<Dish>(
       id ? `/dishes/${encodeURIComponent(id)}` : '/dishes',
       { method: id ? 'PUT' : 'POST', body: JSON.stringify(fields) },
       csrfToken,
     ),
+  removeDish: (id: string, csrfToken: string) =>
+    request<void>(`/dishes/${encodeURIComponent(id)}`, { method: 'DELETE' }, csrfToken),
   setAvailability: (dishIds: string[], available: boolean, csrfToken: string) =>
     request<void>(
       '/dishes/availability',
