@@ -44,6 +44,7 @@ func NewHandler(cfg config.Config, database readinessChecker) http.Handler {
 		orders := orderAPI{db: store, trustCaddyProxy: cfg.TrustCaddyProxy}
 		orders.register(mux, catalog)
 	}
+	mux.Handle("GET /api/v1/ts-ad", tsAdHandler(cfg.TSAdOrigin))
 
 	// Unknown versioned API routes must remain 404s rather than falling through
 	// to a single-page application's index document.
@@ -54,7 +55,7 @@ func NewHandler(cfg config.Config, database readinessChecker) http.Handler {
 	})
 	mux.Handle("/admin/", http.StripPrefix("/admin", spaHandler(cfg.AdminDir)))
 	mux.Handle("/media/", http.StripPrefix("/media/", fileOnlyHandler(cfg.MediaDir)))
-	mux.Handle("/", spaHandler(cfg.SiteDir))
+	storefrontSEO{root: cfg.SiteDir, origin: storefrontOrigin(cfg.StorefrontPublicOrigin)}.register(mux)
 
 	return securityHeaders(mux)
 }
@@ -74,6 +75,10 @@ func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		if r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, "/admin/") ||
+			r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

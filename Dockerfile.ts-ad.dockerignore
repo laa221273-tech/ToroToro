@@ -1,0 +1,15 @@
+*
+!go.mod
+!go.sum
+!cmd/
+cmd/*
+!cmd/ts-ad/
+!cmd/ts-ad/**
+!internal/
+internal/*
+!internal/adminauth/
+!internal/adminauth/**
+!internal/adslot/
+!internal/adslot/**
+!internal/developerads/
+!internal/developerads/**

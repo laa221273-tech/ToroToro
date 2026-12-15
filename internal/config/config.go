@@ -16,17 +16,19 @@ const (
 // can be configured through DATABASE_URL or the standard PGHOST, PGPORT,
 // PGDATABASE, PGUSER, PGPASSWORD and PGSSLMODE variables understood by pgx.
 type Config struct {
-	HTTPAddr         string
-	DatabaseURL      string
-	SiteDir          string
-	AdminDir         string
-	MediaDir         string
-	TrustCaddyProxy  bool
-	TelegramBotToken string
-	TelegramChatID   string
-	TelegramAdminURL string
-	ReadinessDelay   time.Duration
-	ShutdownTimeout  time.Duration
+	HTTPAddr               string
+	DatabaseURL            string
+	SiteDir                string
+	AdminDir               string
+	MediaDir               string
+	TrustCaddyProxy        bool
+	TelegramBotToken       string
+	TelegramChatID         string
+	TelegramAdminURL       string
+	TSAdOrigin             string
+	StorefrontPublicOrigin string
+	ReadinessDelay         time.Duration
+	ShutdownTimeout        time.Duration
 }
 
 // Load reads configuration from the environment and applies development-safe
@@ -34,17 +36,19 @@ type Config struct {
 // variables and, if none are present, uses its own connection defaults.
 func Load() Config {
 	return Config{
-		HTTPAddr:         valueOrDefault("HTTP_ADDR", defaultHTTPAddr),
-		DatabaseURL:      os.Getenv("DATABASE_URL"),
-		SiteDir:          valueOrDefault("SITE_DIR", defaultSiteDir),
-		AdminDir:         valueOrDefault("ADMIN_DIR", defaultAdminDir),
-		MediaDir:         valueOrDefault("MEDIA_DIR", defaultMediaDir),
-		TrustCaddyProxy:  os.Getenv("TRUST_CADDY_PROXY") == "true",
-		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
-		TelegramChatID:   os.Getenv("TELEGRAM_CHAT_ID"),
-		TelegramAdminURL: os.Getenv("TELEGRAM_ADMIN_URL"),
-		ReadinessDelay:   2 * time.Second,
-		ShutdownTimeout:  10 * time.Second,
+		HTTPAddr:               valueOrDefault("HTTP_ADDR", defaultHTTPAddr),
+		DatabaseURL:            os.Getenv("DATABASE_URL"),
+		SiteDir:                valueOrDefault("SITE_DIR", defaultSiteDir),
+		AdminDir:               valueOrDefault("ADMIN_DIR", defaultAdminDir),
+		MediaDir:               valueOrDefault("MEDIA_DIR", defaultMediaDir),
+		TrustCaddyProxy:        os.Getenv("TRUST_CADDY_PROXY") == "true",
+		TelegramBotToken:       os.Getenv("TELEGRAM_BOT_TOKEN"),
+		TelegramChatID:         os.Getenv("TELEGRAM_CHAT_ID"),
+		TelegramAdminURL:       os.Getenv("TELEGRAM_ADMIN_URL"),
+		TSAdOrigin:             os.Getenv("TS_AD_ORIGIN"),
+		StorefrontPublicOrigin: os.Getenv("STOREFRONT_PUBLIC_ORIGIN"),
+		ReadinessDelay:         2 * time.Second,
+		ShutdownTimeout:        10 * time.Second,
 	}
 }
 

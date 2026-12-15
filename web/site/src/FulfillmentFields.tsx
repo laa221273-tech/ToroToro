@@ -1,5 +1,6 @@
 import { formatPrice } from './catalog'
 import type { OrderQuote } from './orders'
+import { pickupAddress } from './storefront'
 import type { OrderPlanning } from './useOrderPlanning'
 
 const clock = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Tomsk', hour: '2-digit', minute: '2-digit' })
@@ -13,7 +14,7 @@ export function FulfillmentFields({ plan }: { plan: OrderPlanning }) {
       </select>
     </label>
     {plan.fulfillment === 'pickup'
-      ? <p className="order-location">Северск, Коммунистический проспект, 49Б</p>
+      ? <p className="order-location">{pickupAddress}</p>
       : <label className="catalog-field">Место доставки
           <input autoComplete="street-address" placeholder="Улица и дом или название КПП" value={plan.address}
             maxLength={400} required aria-invalid={plan.quoteError?.field === 'address' || undefined}
@@ -29,10 +30,17 @@ export function FulfillmentFields({ plan }: { plan: OrderPlanning }) {
       </label>}
       {plan.scheduled && <div className="order-contacts">
         <label className="catalog-field">Дата получения
-          <input type="date" min={schedule.today} value={plan.date} onChange={(e) => { plan.setSlot(''); plan.setDate(e.target.value) }} />
+          <input type="date" min={schedule.today} value={plan.date} onChange={(e) => {
+            plan.setSlot('')
+            plan.setDate(e.currentTarget.value)
+            plan.setLater(true)
+          }} />
         </label>
         <label className="catalog-field">Время по Томску
-          <select required disabled={schedule.slots.length === 0} value={plan.scheduledFor ?? ''} onChange={(e) => plan.setSlot(e.target.value)}>
+          <select required disabled={schedule.slots.length === 0} value={plan.scheduledFor ?? ''} onChange={(e) => {
+            plan.setSlot(e.currentTarget.value)
+            if (e.currentTarget.value) plan.setLater(true)
+          }}>
             <option value="">{schedule.slots.length ? 'Выберите время' : 'Нет свободного времени'}</option>
             {schedule.slots.map((slot) => <option key={slot} value={slot}>{clock.format(new Date(slot))}</option>)}
           </select>

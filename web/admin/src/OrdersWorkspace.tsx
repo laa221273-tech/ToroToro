@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { adminApi, AdminApiError, errorMessage, type AdminOrder, type DeliveryChange, type OrderArchive } from './api'
 import { decimalPrice, formatPrice, priceInKopecks } from './MenuEditors'
 import { ShiftReport, statusNames } from './ShiftReport'
+import { ContactRetention } from './ContactRetention'
 
 const timeZone = 'Asia/Tomsk'
 const orderClock = new Intl.DateTimeFormat('ru-RU', { timeZone, hour: '2-digit', minute: '2-digit' })
@@ -46,7 +47,7 @@ type Props = {
 type OrderAction = 'accept' | 'decline' | 'pay' | DeliveryChange
 
 export function OrdersWorkspace({ linkedOrder, active, csrfToken, onSessionExpired, onNewOrderCountChange }: Props) {
-  const [section, setSection] = useState<'queue' | 'archive' | 'report' | 'audit'>('queue')
+  const [section, setSection] = useState<'queue' | 'archive' | 'report' | 'audit' | 'retention'>('queue')
   const [reportSearch, setReportSearch] = useState('')
   const [orders, setOrders] = useState<AdminOrder[]>()
   const [date, setDate] = useState(todayInTomsk)
@@ -212,6 +213,7 @@ export function OrdersWorkspace({ linkedOrder, active, csrfToken, onSessionExpir
           }}>Архив</button>
           <button type="button" aria-pressed={section === 'report'} onClick={() => { setReportSearch(''); setSection('report') }}>Отчёт</button>
           <button type="button" aria-pressed={section === 'audit'} onClick={() => setSection('audit')}>Журнал</button>
+          <button type="button" aria-pressed={section === 'retention'} onClick={() => setSection('retention')}>Хранение контактов</button>
         </nav>
       </div>
 
@@ -269,7 +271,8 @@ export function OrdersWorkspace({ linkedOrder, active, csrfToken, onSessionExpir
           {date && !visibleArchive && !archiveError && <p role="status">Загружаем архив…</p>}
           {visibleArchive && <ArchiveContents archive={visibleArchive} />}
         </section>
-      ) : <ShiftReport key={section + reportSearch} initialDate={section === 'report' && reportSearch ? '' : date}
+      ) : section === 'retention' ? <ContactRetention initialOrder={linkedOrder} csrfToken={csrfToken}
+        onSessionExpired={onSessionExpired} /> : <ShiftReport key={section + reportSearch} initialDate={section === 'report' && reportSearch ? '' : date}
         initialSearch={section === 'report' ? reportSearch : ''} audit={section === 'audit'} onSessionExpired={onSessionExpired} />}
     </main>
   )
@@ -319,7 +322,9 @@ function OrderCard({ order, busy = false, onAction }: {
         {order.paidAt ? 'Оплата ' : 'Создан '}
         <time dateTime={order.paidAt ?? order.createdAt}>{orderClock.format(new Date(order.paidAt ?? order.createdAt))}</time>
       </p>
-      <p className="order-contact">{order.name} <a href={`tel:${order.phone}`}>{order.phone}</a></p>
+      {order.phone || order.name ? <p className="order-contact">{order.name}{' '}
+        {order.phone && <a href={`tel:${order.phone}`}>{order.phone}</a>}
+      </p> : <p className="order-contact">Контакты удалены</p>}
       {order.address && <p className="order-address">{order.address}</p>}
       {order.scheduledFor && <p>К {new Date(order.scheduledFor).toLocaleString('ru-RU', { timeZone, dateStyle: 'short', timeStyle: 'short' })} по Томску</p>}
       {order.deliveryMessage && <p>{order.deliveryMessage}</p>}

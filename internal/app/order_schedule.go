@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -23,6 +25,11 @@ type openingHours struct {
 	Close string `json:"close"`
 }
 
+type slotIntervalChange struct {
+	From    string `json:"from"`
+	Minutes int    `json:"minutes"`
+}
+
 type restaurantSchedule struct {
 	Weekly              map[string]*openingHours `json:"weekly"`
 	Exceptions          map[string]*openingHours `json:"exceptions"`
@@ -32,6 +39,8 @@ type restaurantSchedule struct {
 	PrepMinutes         int                      `json:"prepMinutes"`
 	IntervalMinutes     int                      `json:"intervalMinutes"`
 	ContactPhone        string                   `json:"contactPhone"`
+	OrderWindow         *openingHours            `json:"orderWindow,omitempty"`
+	IntervalChange      *slotIntervalChange      `json:"intervalChange,omitempty"`
 }
 
 func minuteOfDay(value string) (int, bool) {
@@ -75,6 +84,15 @@ func (s restaurantSchedule) validate() error {
 	if s.IntervalMinutes < 1 || s.IntervalMinutes > 24*60 {
 		return catalogError{400, "Укажите шаг интервалов от 1 до 1440 минут.", "intervalMinutes"}
 	}
+	if !validHours(s.OrderWindow) {
+		return catalogError{400, "Проверьте время начала и окончания приёма заказов.", "orderWindow"}
+	}
+	if change := s.IntervalChange; change != nil {
+		from, ok := minuteOfDay(change.From)
+		if !ok || from == 24*60 || change.Minutes < 1 || change.Minutes > 24*60 {
+			return catalogError{400, "Укажите время смены шага и интервал от 1 до 1440 минут.", "intervalChange"}
+		}
+	}
 	if _, ok := normalizeOrderPhone(s.ContactPhone); !ok {
 		return catalogError{400, "Укажите контактный телефон ресторана.", "contactPhone"}
 	}
@@ -90,7 +108,10 @@ func (s restaurantSchedule) hours(day time.Time) *openingHours {
 }
 
 func (s restaurantSchedule) bounds(day time.Time) (time.Time, time.Time, bool) {
-	h := s.hours(day)
+	return s.hours(day).bounds(day)
+}
+
+func (h *openingHours) bounds(day time.Time) (time.Time, time.Time, bool) {
 	if h == nil {
 		return time.Time{}, time.Time{}, false
 	}
@@ -127,11 +148,23 @@ func (s restaurantSchedule) available(now, day time.Time) availabilityResult {
 	}
 	start, end, works := s.bounds(now)
 	open := works && !now.Before(start) && now.Before(end)
+	morningPreorders := false
+	if s.OrderWindow != nil {
+		orderFrom, orderUntil, _ := s.OrderWindow.bounds(now)
+		if now.Before(orderFrom) || !now.Before(orderUntil) {
+			a.Message = fmt.Sprintf("Заказы принимаем с %s до %s по Томску.", s.OrderWindow.Open, s.OrderWindow.Close)
+			return a
+		}
+		morningPreorders = works && now.Before(start)
+	}
 	prep := time.Duration(s.PrepMinutes) * time.Minute
 	a.AcceptingNow = open && !now.Add(prep).After(end)
-	a.PreordersEnabled = s.PreordersEnabled && (open || s.PreordersWhenClosed)
+	a.PreordersEnabled = s.PreordersEnabled && (open || morningPreorders || s.PreordersWhenClosed)
 	if !a.AcceptingNow {
 		a.Message = "Сейчас ресторан не принимает заказы на ближайшее время."
+		if s.OrderWindow != nil && a.PreordersEnabled {
+			a.Message = "Можно оформить заказ на доступное время."
+		}
 	}
 	if !a.PreordersEnabled || a.Date < a.Today {
 		return a
@@ -140,16 +173,33 @@ func (s restaurantSchedule) available(now, day time.Time) availabilityResult {
 	if !works {
 		return a
 	}
-	earliest := from.Add(prep)
-	if current := now.Add(prep); current.After(earliest) {
-		earliest = current
+	earliest := now.Add(prep)
+	if s.OrderWindow == nil && from.Add(prep).After(earliest) {
+		earliest = from.Add(prep)
 	}
-	for slot := from; !slot.After(until); slot = slot.Add(time.Duration(s.IntervalMinutes) * time.Minute) {
+	step := time.Duration(s.IntervalMinutes) * time.Minute
+	var changeAt time.Time
+	var changedStep time.Duration
+	if change := s.IntervalChange; change != nil {
+		fromMinute, _ := minuteOfDay(change.From)
+		changeAt = time.Date(day.Year(), day.Month(), day.Day(), 0, fromMinute, 0, 0, tomsk)
+		changedStep = time.Duration(change.Minutes) * time.Minute
+		if !from.Before(changeAt) {
+			step = changedStep
+		}
+	}
+	for slot := from; !slot.After(until); {
 		// 24:00 is a valid closing time, but the next midnight belongs
 		// to the following day's schedule and its exceptions.
 		if slot.Day() == day.Day() && !slot.Before(earliest) && slot.After(now) {
 			a.Slots = append(a.Slots, slot)
 		}
+		next := slot.Add(step)
+		// Start the new grid at its boundary even if the previous step would jump over it.
+		if slot.Before(changeAt) && !next.Before(changeAt) {
+			next, step = changeAt, changedStep
+		}
+		slot = next
 	}
 	return a
 }
@@ -206,16 +256,51 @@ func (api orderAPI) getSchedule(w http.ResponseWriter, r *http.Request, _ adminS
 	writeJSON(w, http.StatusOK, s)
 }
 
+// A legacy admin may omit the new fields. An explicit null clears the setting.
+type scheduleSetting[T any] struct {
+	present bool
+	value   *T
+}
+
+func (field *scheduleSetting[T]) UnmarshalJSON(data []byte) error {
+	field.present = true
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(&field.value)
+}
+
 func (api orderAPI) putSchedule(w http.ResponseWriter, r *http.Request, _ adminSession) {
-	var s restaurantSchedule
-	if !decodeJSON(w, r, &s) {
+	var input struct {
+		restaurantSchedule
+		OrderWindow    scheduleSetting[openingHours]       `json:"orderWindow"`
+		IntervalChange scheduleSetting[slotIntervalChange] `json:"intervalChange"`
+	}
+	if !decodeJSON(w, r, &input) {
 		return
 	}
-	if err := s.validate(); err != nil {
-		handleOrderError(w, err)
-		return
-	}
-	if _, err := api.db.Exec(r.Context(), "UPDATE restaurant_schedule SET settings = $1 WHERE singleton", s); err != nil {
+	s := input.restaurantSchedule
+	s.OrderWindow, s.IntervalChange = input.OrderWindow.value, input.IntervalChange.value
+	ctx := r.Context()
+	err := pgx.BeginFunc(ctx, api.db, func(tx pgx.Tx) error {
+		if !input.OrderWindow.present || !input.IntervalChange.present {
+			var previous restaurantSchedule
+			if err := tx.QueryRow(ctx, "SELECT settings FROM restaurant_schedule WHERE singleton FOR UPDATE").Scan(&previous); err != nil {
+				return err
+			}
+			if !input.OrderWindow.present {
+				s.OrderWindow = previous.OrderWindow
+			}
+			if !input.IntervalChange.present {
+				s.IntervalChange = previous.IntervalChange
+			}
+		}
+		if err := s.validate(); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE restaurant_schedule SET settings = $1 WHERE singleton", s)
+		return err
+	})
+	if err != nil {
 		handleOrderError(w, err)
 		return
 	}

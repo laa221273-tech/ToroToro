@@ -24,6 +24,9 @@ export function DishCard({ dish, category, quantity, onAdd }: {
     ['Углеводы', dish.carbohydrateGrams, 'г'],
   ] as const
   const hasDetails = dish.allergens.length > 0 || nutrition.some(([, value]) => value !== null)
+  const price = formatPrice(dish.priceKopecks)
+  const previousPrice = dish.originalPriceKopecks !== undefined && dish.originalPriceKopecks > dish.priceKopecks
+    ? formatPrice(dish.originalPriceKopecks) : undefined
 
   return (
     <article className="dish-card">
@@ -51,10 +54,15 @@ export function DishCard({ dish, category, quantity, onAdd }: {
             </dl>
           </details>
         )}
-        <div className="dish-actions">
-          <strong>{formatPrice(dish.priceKopecks)}</strong>
-          <button type="button" className="add-button" onClick={onAdd} aria-label={`Добавить ${dish.name} в корзину`}>
-            {quantity > 0 ? `Добавить · ${quantity}` : 'В корзину'}
+        <div className={previousPrice ? 'dish-actions dish-actions-promotion' : 'dish-actions'}>
+          {previousPrice && <button type="button" className="add-button" disabled aria-label={`Обычная цена ${previousPrice}`}>
+            <del className="dish-button-content"><strong>{previousPrice}</strong><span>В корзину</span></del>
+          </button>}
+          <button type="button" className={previousPrice ? 'add-button add-button-discount' : 'add-button'} onClick={onAdd}
+            aria-label={`Добавить ${dish.name} в корзину`} aria-description={(previousPrice ? 'Акционная цена ' : 'Цена ') + price}>
+            <span className="dish-button-content">
+              <strong>{price}</strong><span>{quantity > 0 ? `Добавить · ${quantity}` : 'В корзину'}</span>
+            </span>
           </button>
         </div>
       </div>

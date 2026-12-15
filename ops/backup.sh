@@ -49,7 +49,7 @@ restart_app=false
 flock -u 9
 exec 9>&-
 
-restic backup --tag "$BACKUP_TAG" --stdin-filename torotoro-backup.tar \
+run_restic backup --tag "$BACKUP_TAG" --stdin-filename torotoro-backup.tar \
     --stdin-from-command -- tar -C "$snapshot_dir" -cf - db.dump media.tar image.txt
 
 if [[ -n ${BACKUP_HEALTHCHECK_URL:-} ]]; then

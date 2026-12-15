@@ -11,7 +11,7 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 prepare_snapshot
 
-restic dump "$snapshot_id" /torotoro-backup.tar > "$snapshot_dir/bundle.tar"
+run_restic dump "$snapshot_id" /torotoro-backup.tar > "$snapshot_dir/bundle.tar"
 for file in db.dump media.tar image.txt; do
     tar -xOf "$snapshot_dir/bundle.tar" "$file" > "$snapshot_dir/$file"
 done

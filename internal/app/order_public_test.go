@@ -3,6 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -112,10 +114,10 @@ func TestGuestOrderQuoteAndRetryWithPostgres(t *testing.T) {
 	if replay.Number <= 0 || replay.Status != "new" {
 		t.Fatalf("replayed order: %+v", replay)
 	}
-	invalid = input
-	invalid.Name = "Другой гость"
-	if problem := requireGuestOrderJSON[catalogError](t, create(invalid, key, token), http.StatusConflict); problem.Field != "idempotencyKey" {
-		t.Fatalf("changed attempt error: %+v", problem)
+	noName := input
+	noName.Name = ""
+	if same := requireGuestOrderJSON[orderStatus](t, create(noName, key, token), http.StatusOK); same.Number != replay.Number {
+		t.Fatalf("obsolete name affects a new attempt's fingerprint: %+v", same)
 	}
 	invalid = input
 	invalid.Phone = "123"
@@ -125,23 +127,28 @@ func TestGuestOrderQuoteAndRetryWithPostgres(t *testing.T) {
 	if _, err := pool.Exec(ctx, "UPDATE menu_items SET name = 'Новое название' WHERE id = $1::uuid", dishID); err != nil {
 		t.Fatal(err)
 	}
-	var savedName, savedComposition, savedPhone string
+	var savedName, savedComposition, savedPhone, savedContactName string
 	var savedPrice int64
 	if err := pool.QueryRow(ctx, `
-		SELECT item.name, item.composition, item.unit_price_kopecks, o.phone
+		SELECT item.name, item.composition, item.unit_price_kopecks, o.phone, o.customer_name
 		FROM guest_order_items item JOIN guest_orders o ON o.number = item.order_number
-		WHERE o.number = $1`, replay.Number).Scan(&savedName, &savedComposition, &savedPrice, &savedPhone); err != nil {
+		WHERE o.number = $1`, replay.Number).Scan(&savedName, &savedComposition, &savedPrice, &savedPhone, &savedContactName); err != nil {
 		t.Fatal(err)
 	}
-	if savedName != "Ролл" || savedComposition != "Нори, рис" || savedPrice != 100000 || savedPhone != "+79990000001" {
-		t.Fatal("snapshot or normalized telephone differs from the original order")
+	if savedName != "Ролл" || savedComposition != "Нори, рис" || savedPrice != 100000 || savedPhone != "+79990000001" || savedContactName != "" {
+		t.Fatal("snapshot, normalized telephone, or ignored contact name differs from the original order")
 	}
 
 	input.orderQuoteRequest = pickup
 	input.Address = ""
 	input.QuoteVersion = quote(pickup).Version
 	parallelKey, parallelToken := randomToken(), randomToken()
-	payload := guestOrderJSON(t, input)
+	var currentInput map[string]json.RawMessage
+	if err := json.Unmarshal(guestOrderJSON(t, input), &currentInput); err != nil {
+		t.Fatal(err)
+	}
+	delete(currentInput, "name")
+	payload := guestOrderJSON(t, currentInput)
 	begin := make(chan struct{})
 	responses := make(chan *httptest.ResponseRecorder, 2)
 	for range 2 {
@@ -200,6 +207,37 @@ func TestGuestOrderQuoteAndRetryWithPostgres(t *testing.T) {
 	requireGuestOrderJSON[catalogError](t, limited, http.StatusTooManyRequests)
 	if limited.Result().Header.Get("Retry-After") == "" {
 		t.Fatal("rate limit does not advertise when to retry")
+	}
+}
+
+func TestGuestOrderRetryBeforeNameRemoval(t *testing.T) {
+	f := newOperationsFixture(t)
+	number, token := f.seed("", "new", 90000, 0, time.Now(), nil)
+	if _, err := f.pool.Exec(f.ctx, "UPDATE guest_orders SET customer_name='Прежний гость' WHERE number=$1", number); err != nil {
+		t.Fatal(err)
+	}
+	// Match the old fingerprint exactly, including the untrimmed legacy name
+	// and the order in which the old restaurant API marshaled these fields.
+	payload := []byte(`{"fulfillment":"pickup","items":[{"dishId":"70000000-0000-4000-8000-000000000001","quantity":1}],"quoteVersion":"0000000000000000000000000000000000000000000000000000000000000000","name":"  Прежний гость  ","phone":"+79991112233","consent":true,"paymentMethod":"cash"}`)
+	key := randomToken()
+	keyBytes, err := base64.RawURLEncoding.DecodeString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyHash, requestHash := sha256.Sum256(keyBytes), sha256.Sum256(payload)
+	if _, err := f.pool.Exec(f.ctx, "INSERT INTO guest_order_attempts (key_hash,request_hash,order_number) VALUES ($1,$2,$3)",
+		keyHash[:], requestHash[:], number); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(config.Config{}, f.pool)
+	replay := requireGuestOrderJSON[orderStatus](t,
+		guestOrderRequest(handler, http.MethodPost, "/api/v1/orders", payload, key, token), http.StatusOK)
+	if replay.Number != number {
+		t.Fatalf("legacy replay returned a different order: %+v", replay)
+	}
+	var name string
+	if err := f.pool.QueryRow(f.ctx, "SELECT customer_name FROM guest_orders WHERE number=$1", number).Scan(&name); err != nil || name != "Прежний гость" {
+		t.Fatalf("legacy name changed during replay: %q, %v", name, err)
 	}
 }
 

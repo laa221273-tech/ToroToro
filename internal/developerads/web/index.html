@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Реклама T&amp;S</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script type="module" src="/panel.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Реклама T&amp;S</h1>
+      <button type="button" class="secondary" id="logout" hidden>Выйти</button>
+    </header>
+    <p id="status" role="status" aria-live="polite"></p>
+    <form id="login" hidden>
+      <label>Логин <input name="login" autocomplete="username" maxlength="80" required></label>
+      <label>Пароль <input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
+      <button type="submit">Войти</button>
+    </form>
+    <div id="workspace" hidden>
+      <section aria-labelledby="slot-heading">
+        <h2 id="slot-heading">Баннер на витрине</h2>
+        <form id="banner">
+          <label>Название <input name="title" maxlength="120" required></label>
+          <label>Адрес изображения <input name="imageUrl" type="url" placeholder="https://" maxlength="2048" required></label>
+          <label>Ссылка при переходе <input name="linkUrl" type="url" placeholder="https://" maxlength="2048" required></label>
+          <label class="inline"><input name="enabled" type="checkbox"> Показывать на витрине</label>
+          <button type="submit">Сохранить</button>
+        </form>
+      </section>
+      <section aria-labelledby="audit-heading">
+        <h2 id="audit-heading">Журнал изменений</h2>
+        <p id="empty-audit">Изменений пока нет.</p>
+        <ul id="audit"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

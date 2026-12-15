@@ -6,7 +6,7 @@ type MenuRequest = {
   state: 'loading' | 'ready' | 'error'
 }
 
-export function useMenu() {
+export function useMenu(active = true) {
   const [request, setRequest] = useState<MenuRequest>({ menu: null, state: 'loading' })
   const pending = useRef<AbortController | null>(null)
 
@@ -31,6 +31,7 @@ export function useMenu() {
   }, [])
 
   useEffect(() => {
+    if (!active) return
     function refreshVisible() {
       if (document.visibilityState === 'visible') void refreshMenu()
     }
@@ -49,7 +50,7 @@ export function useMenu() {
       document.removeEventListener('visibilitychange', refreshVisible)
       window.clearInterval(timer)
     }
-  }, [refreshMenu])
+  }, [active, refreshMenu])
 
   return { ...request, refreshMenu }
 }

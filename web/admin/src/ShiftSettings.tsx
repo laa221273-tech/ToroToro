@@ -78,6 +78,9 @@ export function ShiftSettings({ csrfToken, onSessionExpired }: Props) {
     setMessage('')
   }
 
+  const orderWindow = schedule?.orderWindow
+  const intervalChange = schedule?.intervalChange
+
   return <main className="workspace">
     <div className="workspace-title"><h1>Настройки смены</h1></div>
     {problem && <p className="notice" role="alert">{problem}</p>}
@@ -90,21 +93,43 @@ export function ShiftSettings({ csrfToken, onSessionExpired }: Props) {
         <fieldset className="shift-fieldset" disabled={busy}>
           <legend>Приём заказов</legend>
           <label className="check-field"><input type="checkbox" checked={schedule.paused} onChange={(e) => update('paused', e.target.checked)} />Приостановить приём</label>
+          {orderWindow && <div className="field-row">
+            <label className="field">Приём заказов с, по Томску
+              <input type="time" required value={orderWindow.open}
+                onChange={(e) => update('orderWindow', { ...orderWindow, open: e.target.value })} />
+            </label>
+            <label className="field">Приём заказов до, по Томску
+              <input type="time" required value={orderWindow.close === '24:00' ? '00:00' : orderWindow.close}
+                onChange={(e) => update('orderWindow', { ...orderWindow, close: e.target.value === '00:00' ? '24:00' : e.target.value })} />
+            </label>
+          </div>}
           <label className="check-field"><input type="checkbox" checked={schedule.preordersEnabled} onChange={(e) => update('preordersEnabled', e.target.checked)} />Разрешить предзаказы</label>
           <label className="check-field"><input type="checkbox" checked={schedule.preordersWhenClosed} disabled={!schedule.preordersEnabled}
-            onChange={(e) => update('preordersWhenClosed', e.target.checked)} />Принимать предзаказы вне рабочих часов</label>
+            onChange={(e) => update('preordersWhenClosed', e.target.checked)} />
+            {orderWindow ? 'Принимать предзаказы на следующие дни в выходной или после окончания выдачи' : 'Принимать предзаказы вне рабочих часов'}
+          </label>
           <div className="field-row">
             <label className="field">Приготовление, мин
               <input type="number" step={1} min={0} max={1440} required value={schedule.prepMinutes} onChange={(e) => update('prepMinutes', Number(e.target.value))} />
             </label>
-            <label className="field">Шаг интервалов, мин
+            <label className="field">{intervalChange ? 'Шаг до смены интервала, мин' : 'Шаг интервалов, мин'}
               <input type="number" step={1} min={1} max={1440} required value={schedule.intervalMinutes} onChange={(e) => update('intervalMinutes', Number(e.target.value))} />
             </label>
             <label className="field">Телефон ресторана
               <input type="tel" value={schedule.contactPhone} required onChange={(e) => update('contactPhone', e.target.value)} />
             </label>
           </div>
-          <h2>Рабочие часы по Томску</h2>
+          {intervalChange && <div className="field-row">
+            <label className="field">Время смены интервала, по Томску
+              <input type="time" required value={intervalChange.from}
+                onChange={(e) => update('intervalChange', { ...intervalChange, from: e.target.value })} />
+            </label>
+            <label className="field">Шаг после смены интервала, мин
+              <input type="number" step={1} min={1} max={1440} required value={intervalChange.minutes}
+                onChange={(e) => update('intervalChange', { ...intervalChange, minutes: Number(e.target.value) })} />
+            </label>
+          </div>}
+          <h2>{orderWindow ? 'Часы получения заказов по Томску' : 'Рабочие часы по Томску'}</h2>
           {days.map((day, i) => <HoursEditor key={day} name={day} hours={schedule.weekly[i + 1] ?? null}
             onChange={(hours) => update('weekly', { ...schedule.weekly, [i + 1]: hours })} />)}
           <h2>Исключения по датам</h2>

@@ -44,12 +44,13 @@ type orderQuoteRequest struct {
 
 type orderCreateRequest struct {
 	orderQuoteRequest
-	QuoteVersion  string `json:"quoteVersion"`
-	Name          string `json:"name"`
-	Phone         string `json:"phone"`
-	Address       string `json:"address,omitempty"`
-	Consent       bool   `json:"consent"`
-	PaymentMethod string `json:"paymentMethod"`
+	QuoteVersion   string `json:"quoteVersion"`
+	Name           string `json:"name"` // Legacy retries may include it in their stored fingerprint.
+	Phone          string `json:"phone"`
+	Address        string `json:"address,omitempty"`
+	Consent        bool   `json:"consent"` // Legacy retries may include consent and its version in the fingerprint.
+	PaymentMethod  string `json:"paymentMethod"`
+	ConsentVersion string `json:"consentVersion,omitempty"`
 }
 
 type orderLine struct {
@@ -109,10 +110,6 @@ func (request *orderCreateRequest) validate() error {
 	if err := request.orderQuoteRequest.validate(); err != nil {
 		return err
 	}
-	request.Name = strings.TrimSpace(request.Name)
-	if !validOrderText(request.Name, 1, 100) {
-		return catalogError{Status: http.StatusBadRequest, Message: "Укажите имя.", Field: "name"}
-	}
 	phone, ok := normalizeOrderPhone(request.Phone)
 	if !ok {
 		return catalogError{Status: http.StatusBadRequest, Message: "Проверьте номер телефона.", Field: "phone"}
@@ -125,9 +122,6 @@ func (request *orderCreateRequest) validate() error {
 	// Keep the create payload's original field order for idempotent retries of
 	// orders accepted before address-aware quotes were introduced.
 	request.orderQuoteRequest.Address = request.Address
-	if !request.Consent {
-		return catalogError{Status: http.StatusBadRequest, Message: "Подтвердите согласие на обработку данных заказа.", Field: "consent"}
-	}
 	if request.PaymentMethod != "cash" && request.PaymentMethod != "card" {
 		return catalogError{Status: http.StatusBadRequest, Message: "Выберите оплату наличными или картой при получении.", Field: "paymentMethod"}
 	}
@@ -218,7 +212,7 @@ func (api orderAPI) calculateQuote(ctx context.Context, tx pgx.Tx, request order
 		ids[i] = item.DishID
 	}
 	query := `
-		SELECT d.id::text, d.name, d.composition, COALESCE(d.discount_price_kopecks, d.price_kopecks), (c.published AND d.published AND d.available)
+		SELECT d.id::text, d.name, d.composition, COALESCE(` + effectiveMenuDiscount + `, d.price_kopecks), (c.published AND d.published AND d.available)
 		FROM menu_items d JOIN menu_categories c ON c.id = d.category_id
 		WHERE d.id = ANY(ARRAY(SELECT unnest($1::text[])::uuid))
 		ORDER BY d.id`
@@ -314,7 +308,12 @@ func (api orderAPI) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Fingerprint the submitted fields before validation normalizes any of them.
-	encoded, err := json.Marshal(request)
+	// Ignore the discontinued name and consent fields in new attempts.
+	fingerprintRequest := request
+	fingerprintRequest.Name = ""
+	fingerprintRequest.Consent = false
+	fingerprintRequest.ConsentVersion = ""
+	encoded, err := json.Marshal(fingerprintRequest)
 	if err != nil {
 		handleOrderError(w, err)
 		return
@@ -358,8 +357,29 @@ func (api orderAPI) placeOrder(ctx context.Context, request orderCreateRequest, 
 				&response.ScheduledFor, &response.DeliveryKopecks, &response.TotalKopecks, &response.DeliveryMessage,
 				&storedRequestHash, &storedTokenHash)
 		if err == nil {
-			if subtle.ConstantTimeCompare(storedRequestHash, requestHash[:]) != 1 ||
-				subtle.ConstantTimeCompare(storedTokenHash, token[:]) != 1 {
+			if storedRequestHash == nil {
+				return catalogError{Status: http.StatusConflict, Message: "Для этой попытки доступ к сохранённому заказу закрыт.", Field: "idempotencyKey"}
+			}
+			if subtle.ConstantTimeCompare(storedTokenHash, token[:]) != 1 {
+				return catalogError{Status: http.StatusConflict, Message: "Для этой попытки уже сохранён другой заказ.", Field: "idempotencyKey"}
+			}
+			matches := subtle.ConstantTimeCompare(storedRequestHash, requestHash[:]) == 1
+			if !matches && request.Consent {
+				withoutName := request
+				withoutName.Name = ""
+				for _, legacyRequest := range []orderCreateRequest{withoutName, request} {
+					legacy, err := json.Marshal(legacyRequest)
+					if err != nil {
+						return err
+					}
+					legacyHash := sha256.Sum256(legacy)
+					if subtle.ConstantTimeCompare(storedRequestHash, legacyHash[:]) == 1 {
+						matches = true
+						break
+					}
+				}
+			}
+			if !matches {
 				return catalogError{Status: http.StatusConflict, Message: "Для этой попытки уже сохранён другой заказ.", Field: "idempotencyKey"}
 			}
 			replay = true
@@ -387,11 +407,11 @@ func (api orderAPI) placeOrder(ctx context.Context, request orderCreateRequest, 
 func insertGuestOrder(ctx context.Context, tx pgx.Tx, request orderCreateRequest, quote orderQuote, key, token, requestHash [32]byte) (orderStatus, error) {
 	var response orderStatus
 	err := tx.QueryRow(ctx, `
-		INSERT INTO guest_orders (status, status_token_hash, fulfillment, customer_name, phone, address,
+		INSERT INTO guest_orders (status, status_token_hash, fulfillment, phone, address,
 			payment_method, subtotal_kopecks, delivery_kopecks, total_kopecks, scheduled_for)
-		VALUES ('new', $1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10)
+		VALUES ('new', $1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9)
 		ON CONFLICT (status_token_hash) DO NOTHING
-		RETURNING number, status, created_at, scheduled_for, delivery_kopecks, total_kopecks`, token[:], request.Fulfillment, request.Name, request.Phone, request.Address,
+		RETURNING number, status, created_at, scheduled_for, delivery_kopecks, total_kopecks`, token[:], request.Fulfillment, request.Phone, request.Address,
 		request.PaymentMethod, quote.SubtotalKopecks, quote.DeliveryKopecks, quote.TotalKopecks, quote.ScheduledFor).
 		Scan(&response.Number, &response.Status, &response.CreatedAt, &response.ScheduledFor, &response.DeliveryKopecks, &response.TotalKopecks)
 	if errors.Is(err, pgx.ErrNoRows) {

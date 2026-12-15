@@ -13,6 +13,7 @@ export function Cart({ menu, cart, plan, onQuantityChange, onRemove, onCheckout 
   const items = reconcileCart(cart, menu)
   const hasUnavailable = items.some((item) => item.available === false)
   const subtotal = items.reduce((total, line) => total + line.amount, 0n)
+  const acceptingOrders = !plan || plan.schedule?.acceptingNow || plan.schedule?.preordersEnabled
 
   return (
     <aside className="cart" id="cart" aria-labelledby="cart-title" tabIndex={-1}>
@@ -69,7 +70,7 @@ export function Cart({ menu, cart, plan, onQuantityChange, onRemove, onCheckout 
       </div>}
       {onCheckout && items.length > 0 && (
         <button type="button" className="order-submit" onClick={onCheckout}
-          disabled={menu === null || hasUnavailable}>
+          disabled={menu === null || hasUnavailable || !acceptingOrders}>
           Оформить заказ
         </button>
       )}

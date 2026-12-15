@@ -9,6 +9,9 @@ const clock = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Tomsk', hour: '
 const auditActions: Record<string, string> = {
   order_status: 'Статус заказа', menu_price: 'Цена блюда', city_tariff: 'Городской тариф',
   waive: 'Бесплатная доставка', checkpoint: 'Согласованный тариф КПП',
+  storefront_content: 'Сведения ресторана', storefront_banner: 'Партнёрский баннер', storefront_promotion: 'Акция на блюдо',
+  contact_scheduled: 'Назначено удаление контактов', contact_schedule_cleared: 'Срок удаления контактов отменён',
+  contact_erased_manual: 'Контакты удалены администратором', contact_erased_automatic: 'Контакты удалены автоматически',
 }
 
 export function ShiftReport({ initialDate, initialSearch = '', audit, onSessionExpired }: {
@@ -56,7 +59,11 @@ export function ShiftReport({ initialDate, initialSearch = '', audit, onSessionE
   return <section className="surface" aria-label={audit ? 'Журнал изменений' : 'Отчёт смены'}>
     <div className="surface-heading">
       <h2>{audit ? 'Журнал изменений' : !date && search.trim() ? 'По результатам поиска' : 'Отчёт смены'}</h2>
-      <button type="button" className="secondary-action" onClick={() => setVersion(version + 1)}>Обновить</button>
+      <div className="section-switch">
+        {audit && date && Boolean(entries?.length) && <a className="secondary-action"
+          href={'/api/v1/admin/orders/audit?date=' + encodeURIComponent(date)} download={'audit-' + date + '.json'}>Скачать журнал</a>}
+        <button type="button" className="secondary-action" onClick={() => setVersion(version + 1)}>Обновить</button>
+      </div>
     </div>
     <div className="field-row">
       <label className="field">Дата по Томску<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>

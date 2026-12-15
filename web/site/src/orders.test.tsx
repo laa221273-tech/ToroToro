@@ -21,9 +21,7 @@ const input: OrderCreation = {
   fulfillment: 'pickup',
   quoteVersion: 'a'.repeat(64),
   items: [{ dishId: '23ce17e2-a699-48e8-849c-5f37b7ac46c3', quantity: 2 }],
-  name: 'Покупатель',
   phone: '+79990000001',
-  consent: true,
   paymentMethod: 'card',
 }
 
@@ -56,11 +54,20 @@ describe('Guest checkout', () => {
     expect(html).toContain('Загружаем время получения')
     expect(html).not.toContain('Подтвердить заказ')
     expect(html).toContain('type="tel"')
-    expect(html).toContain('Соглашаюсь на обработку контактных данных')
+    expect(html).not.toContain('order-name')
+    expect(html).not.toContain('href="/contacts"')
+    expect(html).not.toContain('type="checkbox"')
+    expect(html).not.toContain('href="/consent"')
+    expect(html).toContain('href="/privacy"')
+    expect(html).toContain('href="/terms"')
     expect(html).not.toContain('Адрес доставки')
   })
 
-  it('restores a pending attempt and retries the same body and keys after a connection loss', async () => {
+  it.each([
+    { format: 'current', legacy: {} },
+    { format: 'previous phone-only', legacy: { consent: true } },
+    { format: 'previous named', legacy: { name: 'Покупатель', consent: true, consentVersion: 'b'.repeat(64) } },
+  ] as const)('restores a $format pending attempt and retries the same body and keys', async ({ legacy }) => {
     const sessionStorage = memoryStorage()
     const localStorage = memoryStorage()
     vi.stubGlobal('window', { sessionStorage, localStorage })
@@ -70,6 +77,7 @@ describe('Guest checkout', () => {
     vi.stubGlobal('fetch', fetch)
 
     const attempt = makeOrderAttempt(input)
+    attempt.input = { ...input, ...legacy }
     expect(attempt.key).toMatch(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/)
     expect(attempt.token).not.toBe(attempt.key)
     writeOrderAttempt(attempt)
@@ -87,6 +95,7 @@ describe('Guest checkout', () => {
 
     expect(fetch.mock.calls[0]).toEqual(fetch.mock.calls[1])
     expect(fetch.mock.calls[1][0]).toBe('/api/v1/orders')
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ ...input, ...legacy })
     expect(fetch.mock.calls[1][1]?.headers).toMatchObject({
       'Idempotency-Key': attempt.key,
       'X-Order-Token': attempt.token,

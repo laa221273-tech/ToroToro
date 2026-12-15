@@ -40,6 +40,7 @@ func (api catalogAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/v1/admin/dishes/availability", api.protected(true, api.setAvailability))
 	mux.HandleFunc("POST /api/v1/admin/dishes/{id}/photos", api.protected(true, api.uploadPhoto))
 	mux.HandleFunc("DELETE /api/v1/admin/dishes/{id}/photos/{photoId}", api.protected(true, api.deletePhoto))
+	api.registerStorefront(mux)
 }
 
 type category struct {
@@ -52,7 +53,8 @@ type category struct {
 type dish struct {
 	ID string `json:"id"`
 	dishFields
-	Photos []photo `json:"photos"`
+	Photos               []photo `json:"photos"`
+	OriginalPriceKopecks *int64  `json:"originalPriceKopecks,omitempty"`
 }
 
 type dishFields struct {
@@ -88,11 +90,20 @@ type menu struct {
 
 const categoryColumns = "id::text, name, sort_order, published"
 
-const dishColumns = `id::text, category_id::text, name, composition, weight_grams, quantity,
-	calories, protein_grams, fat_grams, carbohydrate_grams, allergens, tags, price_kopecks, sort_order, published, available,
-	discount_price_kopecks, COALESCE((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'url', '/media/' || p.original_path,
+const dishBaseColumns = `id::text, category_id::text, name, composition, weight_grams, quantity,
+	calories, protein_grams, fat_grams, carbohydrate_grams, allergens, tags, price_kopecks, sort_order, published, available, `
+
+const dishPhotoColumn = `, COALESCE((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'url', '/media/' || p.original_path,
 		'thumbnailUrl', '/media/' || p.thumbnail_path, 'sortOrder', p.sort_order) ORDER BY p.sort_order, p.id)
 		FROM menu_photos p WHERE p.item_id = menu_items.id), '[]'::jsonb)`
+
+// Match the payable price used in order quotes. PostgreSQL LEAST ignores NULL.
+const effectiveMenuDiscount = `LEAST(discount_price_kopecks, CASE
+	WHEN promotion_starts_at <= statement_timestamp() AND statement_timestamp() < promotion_ends_at
+	THEN LEAST(promotion_price_kopecks, price_kopecks) END)`
+
+const dishColumns = dishBaseColumns + `discount_price_kopecks` + dishPhotoColumn
+const publicDishColumns = dishBaseColumns + effectiveMenuDiscount + dishPhotoColumn
 
 func (value *category) scan(row pgx.Row) error {
 	return row.Scan(&value.ID, &value.Name, &value.SortOrder, &value.Published)
@@ -116,10 +127,11 @@ func (api catalogAPI) readMenu(w http.ResponseWriter, r *http.Request, public bo
 	result := menu{Categories: []category{}, Dishes: []dish{}}
 	ctx := r.Context()
 	err := pgx.BeginTxFunc(ctx, api.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		categoryWhere, dishWhere := "", ""
+		categoryWhere, dishWhere, columns := "", "", dishColumns
 		if public {
 			categoryWhere = " WHERE published"
 			dishWhere = " WHERE published AND category_id IN (SELECT id FROM menu_categories WHERE published)"
+			columns = publicDishColumns
 		}
 		rows, err := tx.Query(ctx, "SELECT "+categoryColumns+" FROM menu_categories"+categoryWhere+" ORDER BY sort_order, name, id")
 		if err != nil {
@@ -133,7 +145,7 @@ func (api catalogAPI) readMenu(w http.ResponseWriter, r *http.Request, public bo
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, "SELECT "+dishColumns+" FROM menu_items"+dishWhere+" ORDER BY sort_order, name, id")
+		rows, err = tx.Query(ctx, "SELECT "+columns+" FROM menu_items"+dishWhere+" ORDER BY sort_order, name, id")
 		if err != nil {
 			return err
 		}
@@ -141,6 +153,10 @@ func (api catalogAPI) readMenu(w http.ResponseWriter, r *http.Request, public bo
 			var value dish
 			err := value.scan(row)
 			if public && value.DiscountPriceKopecks != nil {
+				if *value.DiscountPriceKopecks < value.PriceKopecks {
+					original := value.PriceKopecks
+					value.OriginalPriceKopecks = &original
+				}
 				value.PriceKopecks = *value.DiscountPriceKopecks
 			}
 			return value, err

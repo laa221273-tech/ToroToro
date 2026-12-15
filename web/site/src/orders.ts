@@ -32,9 +32,7 @@ export type OrderQuote = {
 
 export type OrderCreation = Selection & {
   quoteVersion: string
-  name: string
   phone: string
-  consent: boolean
   paymentMethod: PaymentMethod
 }
 
@@ -50,7 +48,12 @@ export type OrderStatus = {
   totalKopecks?: number
 }
 
-export type OrderAttempt = { key: string; token: string; input: OrderCreation }
+export type OrderAttempt = {
+  key: string
+  token: string
+  // Pending attempts from the older checkout can still be retried with their original payload.
+  input: OrderCreation & { name?: string; consent?: true; consentVersion?: string }
+}
 export type SavedOrder = { token: string; order: OrderStatus }
 
 export class OrderRequestError extends Error {
@@ -144,10 +147,11 @@ export function readOrderAttempt(): OrderAttempt | null {
       'quantity' in item && typeof item.quantity === 'number' && Number.isSafeInteger(item.quantity) && item.quantity > 0,
   )) return null
   if (!['pickup', 'delivery'].includes(input.fulfillment) ||
-      !['cash', 'card'].includes(input.paymentMethod) || input.consent !== true ||
-      typeof input.name !== 'string' || typeof input.phone !== 'string' ||
+      !['cash', 'card'].includes(input.paymentMethod) || (input.consent !== undefined && input.consent !== true) ||
+      typeof input.phone !== 'string' || (input.name !== undefined && typeof input.name !== 'string') ||
       typeof input.quoteVersion !== 'string' || (input.address !== undefined && typeof input.address !== 'string') ||
-      (input.scheduledFor !== undefined && typeof input.scheduledFor !== 'string')) return null
+      (input.scheduledFor !== undefined && typeof input.scheduledFor !== 'string') ||
+      (input.consentVersion !== undefined && typeof input.consentVersion !== 'string')) return null
   return attempt
 }
 

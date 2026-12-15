@@ -81,6 +81,8 @@ export type Schedule = {
   preordersWhenClosed: boolean
   prepMinutes: number
   intervalMinutes: number
+  orderWindow?: Hours
+  intervalChange?: { from: string; minutes: number } | null
   contactPhone: string
 }
 
@@ -99,6 +101,46 @@ export type ShiftReport = {
   }
 }
 export type AuditEntry = { action: string; actor: string; at: string; orderNumber?: number; detail: string }
+
+export type ContactRetentionReason = 'purpose_ended' | 'consent_withdrawn'
+export type OrderContactRetention = {
+  status: AdminOrder['status']
+  reason?: ContactRetentionReason
+  effectiveAt?: string
+  eraseBy?: string
+  erasedAt?: string
+}
+
+export type StorefrontContent = {
+  message: string
+  delivery: string
+  contacts: string
+  privacy: string
+  terms: string
+}
+
+export type SellerProfile = {
+  legalName: string
+  ogrnip: string
+  registeringAuthority: string
+  registeredAddress: string
+  appealEmail?: string
+  appealPostalAddress?: string
+  phone?: string
+}
+
+export type BannerFields = {
+  title: string
+  imageUrl: string
+  linkUrl: string
+  startsAt: string | null
+  endsAt: string | null
+  enabled: boolean
+}
+
+export type PartnerBanner = BannerFields & { id: string; impressions: number; clicks: number }
+export type PromotionFields = { priceKopecks: number; startsAt: string; endsAt: string }
+export type Promotion = PromotionFields & { itemId: string }
 
 export class AdminApiError extends Error {
   constructor(
@@ -145,6 +187,39 @@ async function request<T>(
 }
 
 export const adminApi = {
+  orderContactRetention: (number: number, signal?: AbortSignal) =>
+    request<OrderContactRetention>(`/orders/${number}/contact-retention`, { signal }),
+  scheduleContactErasure: (number: number, reason: ContactRetentionReason, effectiveAt: string | undefined, token: string) =>
+    request<OrderContactRetention>(`/orders/${number}/contact-retention`, {
+      method: 'PUT', body: JSON.stringify({ reason, effectiveAt }),
+    }, token),
+  cancelContactErasure: (number: number, token: string) =>
+    request<void>(`/orders/${number}/contact-retention`, { method: 'DELETE' }, token),
+  eraseOrderContacts: (number: number, token: string) =>
+    request<OrderContactRetention>(`/orders/${number}/contact-retention/erase`, { method: 'POST' }, token),
+  sellerProfile: (signal: AbortSignal) => request<{ profile: SellerProfile | null }>('/storefront/seller', { signal }),
+  saveSellerProfile: (profile: SellerProfile, token: string) => request<{ profile: SellerProfile }>('/storefront/seller', {
+    method: 'PUT', body: JSON.stringify(profile),
+  }, token),
+  storefront: (signal: AbortSignal) => request<StorefrontContent>('/storefront', { signal }),
+  saveStorefront: ({ contacts: _, ...content }: StorefrontContent, token: string) => request<StorefrontContent>('/storefront', {
+    method: 'PUT', body: JSON.stringify(content),
+  }, token),
+  banners: (signal: AbortSignal) => request<{ banners: PartnerBanner[] }>('/storefront/banners', { signal }),
+  saveBanner: (id: string | undefined, fields: BannerFields, token: string) => request<PartnerBanner>(
+    id ? '/storefront/banners/' + encodeURIComponent(id) : '/storefront/banners',
+    { method: id ? 'PUT' : 'POST', body: JSON.stringify(fields) }, token,
+  ),
+  removeBanner: (id: string, token: string) => request<void>('/storefront/banners/' + encodeURIComponent(id), {
+    method: 'DELETE',
+  }, token),
+  promotions: (signal: AbortSignal) => request<{ promotions: Promotion[] }>('/storefront/promotions', { signal }),
+  savePromotion: (id: string, fields: PromotionFields, token: string) => request<Promotion>(
+    '/storefront/promotions/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(fields) }, token,
+  ),
+  removePromotion: (id: string, token: string) => request<void>('/storefront/promotions/' + encodeURIComponent(id), {
+    method: 'DELETE',
+  }, token),
   schedule: (signal: AbortSignal) => request<Schedule>('/operations/schedule', { signal }),
   saveSchedule: (schedule: Schedule, token: string) => request<Schedule>('/operations/schedule', {
     method: 'PUT', body: JSON.stringify(schedule),
