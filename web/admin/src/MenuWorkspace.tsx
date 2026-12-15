@@ -81,6 +81,25 @@ export function MenuWorkspace({
     setDishId(dish.id)
   }
 
+  function removeCategory(id: string) {
+    setCatalog((current) => current && {
+      ...current, categories: current.categories.filter((category) => category.id !== id),
+    })
+    setCategoryId(undefined)
+  }
+
+  function removeDish(id: string) {
+    setCatalog((current) => current && {
+      ...current, dishes: current.dishes.filter((dish) => dish.id !== id),
+    })
+    setDishId(undefined)
+    setSelectedDishes((current) => {
+      const next = new Set(current)
+      next.delete(id)
+      return next
+    })
+  }
+
   function toggleDish(id: string) {
     setSelectedDishes((current) => {
       const next = new Set(current)
@@ -125,8 +144,11 @@ export function MenuWorkspace({
 
   return (
     <main className="workspace">
-      <div className="workspace-title">
-        <h1>Меню ресторана</h1>
+      <div className="workspace-title menu-title">
+        <div className="menu-heading">
+          <img src="/torotoro-menu.jpeg" alt="" width="864" height="1152" />
+          <h1>Меню ресторана</h1>
+        </div>
         <nav className="section-switch" aria-label="Разделы меню">
           <button type="button" disabled={busy} aria-pressed={section === 'dishes'} onClick={() => setSection('dishes')}>
             Блюда
@@ -190,6 +212,7 @@ export function MenuWorkspace({
                 busy={busy}
                 runAction={runAction}
                 onSaved={saveDish}
+                onRemoved={removeDish}
               />
             ) : (
               <section className="surface">
@@ -225,6 +248,7 @@ export function MenuWorkspace({
               busy={busy}
               runAction={runAction}
               onSaved={saveCategory}
+              onRemoved={removeCategory}
             />
           </>
         )}

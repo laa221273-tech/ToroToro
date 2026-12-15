@@ -44,13 +44,8 @@ const test = base.extend<{ openSchedule: void }>({
   }, { auto: true }],
 })
 
-async function openOrderQueue(admin: Page, origin: string, signIn = false) {
-  await admin.goto(new URL(signIn ? '/admin/sign-in' : '/admin/', origin).href)
-  if (signIn) {
-    await admin.getByLabel('Логин').fill(requiredEnv('TOROTORO_E2E_ADMIN_USER'))
-    await admin.getByLabel('Пароль').fill(requiredEnv('TOROTORO_E2E_ADMIN_PASSWORD'))
-    await admin.getByRole('button', { name: 'Войти', exact: true }).click()
-  }
+async function openOrderQueue(admin: Page, origin: string) {
+  await admin.goto(new URL('/admin/', origin).href)
   await admin.getByRole('button', { name: /^Заказы/ }).click()
   const queue = admin.getByRole('region', { name: 'Активные заказы' })
   await expect(queue).toBeVisible()
@@ -72,15 +67,15 @@ async function fillCheckoutPhone(guest: Page) {
   await form.getByLabel('Телефон', { exact: true }).fill('+7 900 000-00-00')
 }
 
-test('a guest order survives a lost response and reaches the paid archive', async ({ browser }) => {
+test('a guest order survives a lost response and reaches the paid archive', async ({ browser, request }) => {
   test.setTimeout(60_000)
   const origin = requiredEnv('TOROTORO_E2E_URL')
-  const desktop = await browser.newContext()
+  const desktop = await browser.newContext({ storageState: await request.storageState() })
   const mobile = await browser.newContext(devices['Pixel 7'])
 
   try {
     const admin = await desktop.newPage()
-    const queue = await openOrderQueue(admin, origin, true)
+    const queue = await openOrderQueue(admin, origin)
     await expect(queue.getByText('Активных заказов нет.')).toBeVisible()
 
     const guest = await mobile.newPage()

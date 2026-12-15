@@ -8,6 +8,7 @@ export const statusNames: Record<AdminOrder['status'], string> = {
 const clock = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Tomsk', hour: '2-digit', minute: '2-digit' })
 const auditActions: Record<string, string> = {
   order_status: 'Статус заказа', menu_price: 'Цена блюда', city_tariff: 'Городской тариф',
+  dish_delete: 'Удалено блюдо', category_delete: 'Удалена категория',
   waive: 'Бесплатная доставка', checkpoint: 'Согласованный тариф КПП',
   storefront_content: 'Сведения ресторана', storefront_banner: 'Партнёрский баннер', storefront_promotion: 'Акция на блюдо',
   contact_scheduled: 'Назначено удаление контактов', contact_schedule_cleared: 'Срок удаления контактов отменён',

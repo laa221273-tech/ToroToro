@@ -94,7 +94,9 @@ export function App({ path }: AppProps) {
   return (
     <div className="admin-shell">
       <header className="admin-header">
-        <a className="brand" href="/">Торо<span>Торо</span></a>
+        <a className="brand" href="/">Торо<span>Торо</span>
+          <img src="/torotoro-logo.png" alt="" width="119" height="144" />
+        </a>
         {session ? (
           <button type="button" className="secondary-action" disabled={signingOut} onClick={signOut}>
             Выйти

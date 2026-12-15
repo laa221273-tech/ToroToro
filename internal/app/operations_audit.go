@@ -59,6 +59,11 @@ func (api orderAPI) audit(w http.ResponseWriter, r *http.Request, _ adminSession
 				  AND ((m.before_state->>'priceKopecks') IS DISTINCT FROM (m.after_state->>'priceKopecks')
 				    OR (m.before_state->>'discountPriceKopecks') IS DISTINCT FROM (m.after_state->>'discountPriceKopecks'))
 				UNION ALL
+				SELECT m.entity_type || '_delete', COALESCE(a.username, 'Администратор'), m.created_at, NULL::bigint, m.id,
+					COALESCE(m.before_state->>'name', m.entity_id::text)
+				FROM menu_audit m LEFT JOIN admin_accounts a ON a.id=m.admin_id
+				WHERE m.created_at >= $1 AND m.created_at < $2 AND m.action='delete' AND m.entity_type IN ('dish', 'category')
+				UNION ALL
 				SELECT m.entity_type, COALESCE(a.username, 'Администратор'), m.created_at, NULL::bigint, m.id,
 					concat_ws(' · ',
 						CASE m.action WHEN 'create' THEN 'Добавлено' WHEN 'update' THEN 'Изменено' WHEN 'delete' THEN 'Удалено' END,

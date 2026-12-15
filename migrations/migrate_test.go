@@ -90,6 +90,9 @@ func TestApplyWithPostgres(t *testing.T) {
 		t.Fatalf("migration ledger entries = %d, want 1", applied)
 	}
 
+	t.Run("pilot menu cleanup", func(t *testing.T) {
+		checkPilotCleanup(t, ctx, first)
+	})
 	t.Run("catalog constraints", func(t *testing.T) {
 		checkCatalogConstraints(t, ctx, first)
 	})

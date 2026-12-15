@@ -4,6 +4,31 @@ import { adminApi } from './api'
 afterEach(() => vi.unstubAllGlobals())
 
 describe('admin catalog requests', () => {
+  it.each([
+    ['categories', adminApi.removeCategory],
+    ['dishes', adminApi.removeDish],
+  ] as const)('deletes one entry from %s with the session CSRF token', async (collection, remove) => {
+    const fetch = vi.fn(async (_url: string, _request: RequestInit) => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+
+    await expect(remove('item/1', 'session-token')).resolves.toBeUndefined()
+    const [[url, request]] = fetch.mock.calls
+    expect(url).toBe(`/api/v1/admin/${collection}/item%2F1`)
+    expect(request.method).toBe('DELETE')
+    expect(new Headers(request.headers).get('X-CSRF-Token')).toBe('session-token')
+    expect(request.body).toBeUndefined()
+  })
+
+  it('preserves the reason why a category cannot be deleted', async () => {
+    const message = 'Сначала перенесите или удалите блюда этой категории.'
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      message, code: 'category_not_empty',
+    }, { status: 409 })))
+
+    await expect(adminApi.removeCategory('category-1', 'session-token'))
+      .rejects.toMatchObject({ status: 409, message })
+  })
+
   it('uploads photos as multipart with the session CSRF token', async () => {
     const photo = new File(['image'], 'dish.png', { type: 'image/png' })
     const uploaded = { id: 'photo-1', url: '/photo.png', thumbnailUrl: '/thumbnail.png', sortOrder: 0 }

@@ -202,6 +202,11 @@ func (api catalogAPI) deletePhoto(w http.ResponseWriter, r *http.Request, sessio
 		handleCatalogError(w, err)
 		return
 	}
+	api.removePhotoFiles(original, thumbnail)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (api catalogAPI) removePhotoFiles(original, thumbnail string) {
 	root, err := os.OpenRoot(api.mediaDir)
 	if err == nil {
 		defer root.Close()
@@ -217,5 +222,4 @@ func (api catalogAPI) deletePhoto(w http.ResponseWriter, r *http.Request, sessio
 	} else if !errors.Is(err, os.ErrNotExist) {
 		slog.Error("open media directory to remove deleted photo files", "error", err)
 	}
-	w.WriteHeader(http.StatusNoContent)
 }
